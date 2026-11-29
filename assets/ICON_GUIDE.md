@@ -49,34 +49,17 @@ convert icon.svg -define icon:auto-resize=256 icon.ico
 - **Icon Converter**: https://cloudconvert.com/
 - **ICO Convert**: https://icoconvert.com/
 
-## Icon Design Suggestions
+## The app's icon
 
-### For Food/Order Printer Application
-
-**Color Scheme:**
-- Primary: Green (#4CAF50) - Success/ready
-- Accent: White - Clean, modern
-- Background: Dark grey (#333) - Professional
-
-**Design Elements:**
-- Printer icon with receipt
-- Receipt with food items
-- Coffee cup with order number
-- Checkmark over printer
-- Simple, bold design
-
-**File Format:**
-- Keep padding/margins
-- Simple shapes (circles, rectangles)
-- High contrast
-- Clear at small sizes (16x16)
+The app uses the **V monogram** (white V with a dot on green `#41814f`). Its design, every file, the Android launcher set and how to regenerate them are in `docs/APP_ICON.md`.
 
 ## Current Setup
 
 This folder contains:
-- `icon.svg` - Vector version (for reference)
-- `icon.png` - Raster version (512x512)
-- `icon.ico` - Windows icon format
+- `icon.svg` - master drawing (rounded square), plus `icon-round.svg` and `icon-foreground.svg`
+- `icon.png` - 512x512, and `icon-1024.png`
+- `icon.ico` - Windows icon (256, 128, 64, 48, 32, 24, 16)
+- `android/` - launcher icons for the phone app
 
 ## Where Icons Are Used
 

@@ -408,7 +408,7 @@ export function Settings() {
           )}
           {canUpload && (
             <button className={tab === 'upload' ? styles.tabActive : styles.tab} onClick={() => setTab('upload')}>
-              Menu upload
+              Menu Upload
             </button>
           )}
         </div>

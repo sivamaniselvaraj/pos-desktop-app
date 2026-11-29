@@ -17,7 +17,7 @@
 .toggle {
   position: absolute;
   top: 18px;
-  right: 18px;
+  right: 12px;
   background: rgba(255, 255, 255, 0.1);
   border: none;
   color: #fff;
@@ -48,17 +48,6 @@
 
 .collapsed .logo {
   justify-content: center;
-}
-
-.logoIcon {
-  width: 32px;
-  height: 32px;
-  background: var(--primary);
-  border-radius: 6px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
 }
 
 .navItem {

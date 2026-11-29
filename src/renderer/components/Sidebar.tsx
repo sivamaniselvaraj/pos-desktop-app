@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { AppLogo } from './AppLogo';
 import { Icon, type IconName } from './Icon';
 import { useAuth } from '../context/AuthContext';
 import type { PrinterInfo } from '@shared/types';
@@ -47,13 +48,11 @@ export function Sidebar({ active, onNavigate, printers }: SidebarProps) {
 
   return (
     <aside className={`${styles.sidebar} ${collapsed ? styles.collapsed : ''}`}>
-      <button className={styles.toggle} onClick={toggle} title="Toggle sidebar" aria-label="Toggle sidebar">
-        <Icon name="menu" size={18} />
-      </button>
-
-      <div className={styles.logo}>
-        
+      <div className={styles.logo} onClick={toggle}>
+          <AppLogo size={32} />
+          {!collapsed && <span className={styles.logoText}>Virunthagam</span>}
       </div>
+
       <nav>
         {navItems.map((item) => (
           <button

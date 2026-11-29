@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { skipAppStartTiming } from '../lib/timing';
+import { AppLogo } from '../components/AppLogo';
 import { Icon } from '../components/Icon';
 import { useAuth } from '../context/AuthContext';
 import styles from '../styles/Login.module.css';
@@ -37,9 +38,7 @@ export function Login({ onOpenSetup }: Props = {}) {
     <div className={styles.screen}>
       <form className={styles.card} onSubmit={handleSubmit}>
         <div className={styles.brand}>
-          <span className={styles.brandIcon}>
-            <Icon name="table" size={22} />
-          </span>
+          <AppLogo size={40} />
           <span className={styles.brandText}>Virunthagam</span>
         </div>
 
