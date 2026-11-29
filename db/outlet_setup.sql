@@ -6,7 +6,14 @@
 -- Adds seed_default_tax(outlet) and setup_outlet(...); drops the earlier
 -- draft's trg_seed_default_tax trigger if it was ever run. No triggers are added.
 -- The same code is in db/schema.sql (seed_default_tax) and db/functions.sql
--- (setup_outlet). See docs/OUTLET_SETUP.md.
+-- (setup_outlet); order_sequences is in db/schema.sql. See docs/OUTLET_SETUP.md.
+
+-- ORDER NUMBERS: order_sequences, one row per outlet, used by the database's
+-- get_next_order_number(outlet). The table already exists in the live database
+-- (definition copied from there on 2026-11-29); `create table if not exists`
+-- is a no-op there and creates it on a new or scratch database. A new outlet's
+-- row is seeded by setup_outlet() (current_number 0, starting_number 1).
+
 -- ---------------------------------------------------------------------------
 -- seed_default_tax(outlet): GST 5% as the outlet's default rate (category
 -- null), in force from now. Called by setup_outlet() when an outlet is set up
@@ -46,7 +53,7 @@ drop function if exists seed_default_tax_for_new_outlet();
 --      organization already has an outlet of that name;
 --   3. the outlet's KOT workflow and waiting-time levels (seed_kot_workflow),
 --      discount presets 10, 20 and 25 %, default tax GST 5% (seed_default_tax)
---      and its invoice counter;
+--      its invoice counter and its order number counter (order_sequences);
 --   4. the organization's default groups Staff, Manager, Owner (seed_default_groups);
 --   5. the admin's profile: role admin, this outlet and organization, active;
 --   6. the admin in the Staff group, which gets users.manage (seed_staff_group).
@@ -113,6 +120,8 @@ begin
   on conflict do nothing;
   perform seed_default_tax(v_outlet);
   insert into invoice_sequences (outlet_id, current_seq) values (v_outlet, 0) on conflict do nothing;
+  insert into order_sequences (outlet_id, current_number, starting_number) values (v_outlet, 0, 1)
+  on conflict (outlet_id) do nothing;
 
   -- 4. default groups
   perform seed_default_groups(v_org);
