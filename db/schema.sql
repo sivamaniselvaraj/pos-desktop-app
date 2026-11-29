@@ -289,7 +289,7 @@ create table if not exists app_activity_log (
   changed_at timestamptz,
   created_at timestamptz not null default now(),
   order_details json,
-  reason text not null,
+  reason text not null default ''::text,
   activity text not null
 );
 create index if not exists idx_app_activity_log_order_id on app_activity_log (order_id);
