@@ -6,7 +6,7 @@
 
 .modal {
   composes: modal modalScroll from './shared.module.css';
-  width: 560px;
+  width: 590px;
 }
 
 /* Title + × close, kept in view while the modal scrolls (the modal has 24px padding). */
