@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import type { UpdateStatus } from '@shared/types';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../auth/AuthContext';
 import { useConfirm } from '../context/ConfirmContext';
-import { installUpdateWithConfirm } from '../lib/updates';
+import { installUpdateWithConfirm } from '../updates/updates';
 import { PerformanceMonitor } from '../components/PerformanceMonitor';
-import styles from '../styles/Page.module.css';
+import shared from '../styles/shared.module.css';
 
 function describe(s: UpdateStatus): string {
   switch (s.phase) {
@@ -40,27 +40,27 @@ export function About({ update }: { update: UpdateStatus | null }) {
   };
 
   return (
-    <div className={styles.page}>
+    <div className={shared.adminPage}>
       <h2>About</h2>
-      <p className={styles.muted}>
+      <p className={shared.pageMuted}>
         Virunthagam POS - Beta receives order IDs over HTTP from an Android app, fetches the full order
         from database, and prints a receipt to a thermal printer.
       </p>
 
-      <section className={styles.section}>
+      <section className={shared.pageSection}>
         <h3>Version and updates</h3>
-        <div className={styles.field}>
+        <div className={shared.pageField}>
           <span>Installed version</span>
           <strong>{update?.channel ?? '…'}-{update?.currentVersion ?? '…'}</strong>
         </div>
         {update && (
           <>
-            <div className={styles.field}>
+            <div className={shared.pageField}>
               <span>Status</span>
               <span>{describe(update)}</span>
             </div>
             {update.lastCheckedAt && (
-              <div className={styles.field}>
+              <div className={shared.pageField}>
                 <span>Last checked</span>
                 <span>{new Date(update.lastCheckedAt).toLocaleString()}</span>
               </div>

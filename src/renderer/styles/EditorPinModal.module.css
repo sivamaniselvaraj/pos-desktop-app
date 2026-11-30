@@ -1,0 +1,2 @@
+/* Approval PIN window (docs/APPROVAL_PIN.md); the rest comes from shared.module.css. */
+.pinIntro { margin: 0 0 14px; font-size: 13px; color: var(--gray); line-height: 1.45; }

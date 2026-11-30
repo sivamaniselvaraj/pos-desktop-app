@@ -3,37 +3,35 @@ import type { DesktopAlert } from '@shared/alertTypes';
 import type { ConnectionSetupStatus } from '@shared/connectionTypes';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
-import { Dashboard } from './pages/Dashboard';
+import { Dashboard } from './dashboard/Dashboard';
 import { History } from './pages/History';
 import { NewOrder } from './pages/NewOrder';
-import { TablesManagement } from './pages/TablesManagement';
+import { TablesManagement } from './tables/TablesManagement';
 import { OrdersList } from './pages/OrdersList';
-import { KotBoardPage } from './pages/KotBoard';
-import { UnprintedKotsPage } from './pages/UnprintedKots';
+import { KotBoardPage } from './kot/KotBoard';
+import { UnprintedKotsPage } from './kot/UnprintedKots';
 import { About } from './pages/About';
-import { Login } from './pages/Login';
+import { Login } from './auth/Login';
 import { ConnectionSetup } from './pages/ConnectionSetup';
 import { useStatus } from './hooks/useStatus';
-import { useUpdateStatus } from './hooks/useUpdateStatus';
-import { useOfflineStatus } from './hooks/useOfflineStatus';
-import { OfflineBanner } from './components/OfflineBanner';
-import { UpdateBanner, UpdateRequired } from './components/UpdateBanner';
-import { KotAlertBanner } from './components/KotAlertBanner';
-import { useAuth } from './context/AuthContext';
+import { useUpdateStatus } from './updates/useUpdateStatus';
+import { useOfflineStatus } from './offline/useOfflineStatus';
+import { OfflineBanner } from './offline/OfflineBanner';
+import { UpdateBanner, UpdateRequired } from './updates/UpdateBanner';
+import { KotAlertBanner } from './alerts/KotAlertBanner';
+import { useAuth } from './auth/AuthContext';
 import { markPageOpen } from './lib/timing';
 import styles from './styles/App.module.css';
 import { DINE_IN_ORDER_TYPE, OrderType, PICK_UP_ORDER_TYPE } from '../shared/types';
 
 // Pages opened rarely during service load on demand, so the app starts with a
-// smaller file. The Sales report (pages/Reports.tsx) pulls in Recharts, which
+// smaller file. The Sales report (reports/Reports.tsx) pulls in Recharts, which
 // is split into its own "charts" chunk (vite.config.ts); Settings (with Tax
 // rates), User management and Menu items are admin pages.
-const Reports = lazy(() =>
-  import('./pages/Reports').then((m) => ({ default: m.Reports })),
-);
-const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
+const Reports = lazy(() => import('./reports/Reports').then((m) => ({ default: m.Reports })));
+const Settings = lazy(() => import('./settings/Settings').then((m) => ({ default: m.Settings })));
 const UserManagement = lazy(() =>
-  import('./pages/UserManagement').then((m) => ({ default: m.UserManagement })),
+  import('./auth/UserManagement').then((m) => ({ default: m.UserManagement })),
 );
 const MenuItemsPage = lazy(() =>
   import('./pages/MenuItems').then((m) => ({ default: m.MenuItemsPage })),

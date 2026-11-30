@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { AppLogo } from './AppLogo';
 import { Icon, type IconName } from './Icon';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../auth/AuthContext';
 import type { PrinterInfo } from '@shared/types';
 import styles from '../styles/Sidebar.module.css';
 

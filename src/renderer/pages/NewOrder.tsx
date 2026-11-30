@@ -5,7 +5,7 @@ import { Icon } from '../components/Icon';
 import { applyDiscount, computeTotals, type NewOrderDiscount } from '@shared/orderTotals';
 import { ITEM_NOTE_MAX } from '@shared/itemNote';
 import { DiscountModal } from '../components/DiscountModal';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../auth/AuthContext';
 import type {
   ManagedTable,
   OrderType,

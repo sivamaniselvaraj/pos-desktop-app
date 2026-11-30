@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { TimingKind, TimingSnapshot, TimingStat } from '@shared/timingTypes';
 import { useConfirm } from '../context/ConfirmContext';
-import page from '../styles/Page.module.css';
+import shared from '../styles/shared.module.css';
 import styles from '../styles/PerformanceMonitor.module.css';
 
 const TABS: { kind: TimingKind; label: string; hint: string }[] = [
@@ -70,9 +70,9 @@ export function PerformanceMonitor() {
   const tab = TABS.find((t) => t.kind === kind)!;
 
   return (
-    <section className={page.section}>
+    <section className={shared.pageSection}>
       <h3>Performance monitor</h3>
-      <p className={page.muted}>
+      <p className={shared.pageMuted}>
         How long the phone API, this PC&apos;s calls and screen loads take, measured on this PC
         {snap ? ` since ${new Date(snap.since).toLocaleString()}` : ''}. p95: 95 of every 100 calls
         were at least this fast. A summary is also written to main.log every 30 minutes.
@@ -90,16 +90,16 @@ export function PerformanceMonitor() {
         </button>
         <button className={styles.btn} onClick={() => void reset()}>Reset</button>
       </div>
-      <p className={page.muted}>{tab.hint}</p>
+      <p className={shared.pageMuted}>{tab.hint}</p>
       {rows.length === 0 ? (
-        <p className={page.muted}>
+        <p className={shared.pageMuted}>
           {kind === 'screen'
             ? 'Nothing measured yet. Open Dashboard, Orders list, New order or another main screen, then Refresh.'
             : 'Nothing measured yet.'}
         </p>
       ) : (
         <div className={styles.scroll}>
-          <table className={page.table}>
+          <table className={shared.dataTable}>
             <thead>
               <tr>
                 <th>{kind === 'api' ? 'Endpoint' : kind === 'screen' ? 'Screen' : 'Call'}</th>

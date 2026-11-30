@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { Icon } from './Icon';
 import { Toast } from './Toast';
 import type { MenuCategoryAdmin } from '@shared/types';
+import shared from '../styles/shared.module.css';
 import styles from '../styles/MenuCategories.module.css';
-import modal from '../styles/TableFormModal.module.css';
 
 type Msg = { type: 'success' | 'error'; text: string } | null;
 
@@ -231,18 +231,18 @@ export function MenuCategories({ canManage, onDirtyChange }: { canManage: boolea
       )}
 
       {confirm && (
-        <div className={modal.overlay} onClick={() => busyId === null && setConfirm(null)}>
-          <div className={modal.modal} onClick={(e) => e.stopPropagation()}>
+        <div className={styles.modalOverlay} onClick={() => busyId === null && setConfirm(null)}>
+          <div className={shared.formModal} onClick={(e) => e.stopPropagation()}>
             <h3>Deactivate &ldquo;{confirm.name}&rdquo;?</h3>
             <p className={styles.warn}>
               {confirm.activeItemCount} item(s) that are on will be turned off with the reason &ldquo;Category deactivated&rdquo;.
               Activating the category later does not turn them back on.
             </p>
-            <div className={modal.modalActions}>
-              <button type="button" className={modal.cancelBtn} onClick={() => setConfirm(null)} disabled={busyId !== null}>
+            <div className={shared.formActions}>
+              <button type="button" className={styles.cancelBtn} onClick={() => setConfirm(null)} disabled={busyId !== null}>
                 Cancel
               </button>
-              <button type="button" className={modal.saveBtn} onClick={() => void setActive(confirm, false)} disabled={busyId !== null}>
+              <button type="button" className={styles.saveBtn} onClick={() => void setActive(confirm, false)} disabled={busyId !== null}>
                 {busyId ? 'Deactivating…' : 'Deactivate'}
               </button>
             </div>
@@ -283,9 +283,9 @@ function CategoryForm({
   }
 
   return (
-    <div className={modal.overlay} onClick={() => !saving && onClose()}>
+    <div className={styles.modalOverlay} onClick={() => !saving && onClose()}>
       <form
-        className={modal.modal}
+        className={shared.formModal}
         onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault();
@@ -293,16 +293,16 @@ function CategoryForm({
         }}
       >
         <h3>{row ? 'Rename category' : 'Add category'}</h3>
-        <label className={modal.formLabel}>
+        <label className={shared.formField}>
           Name
           <input type="text" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoFocus placeholder="e.g. Starters" />
         </label>
         {error && <p className={styles.error}>{error}</p>}
-        <div className={modal.modalActions}>
-          <button type="button" className={modal.cancelBtn} onClick={onClose} disabled={saving}>
+        <div className={shared.formActions}>
+          <button type="button" className={styles.cancelBtn} onClick={onClose} disabled={saving}>
             Cancel
           </button>
-          <button type="submit" className={modal.saveBtn} disabled={saving}>
+          <button type="submit" className={styles.saveBtn} disabled={saving}>
             {saving ? 'Saving…' : 'Save'}
           </button>
         </div>

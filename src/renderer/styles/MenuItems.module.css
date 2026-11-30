@@ -173,3 +173,8 @@
 .catOn { background: #2e7d32; }
 .catOff { background: #c62828; }
 .catOn:disabled, .catOff:disabled { opacity: 0.4; cursor: default; }
+
+/* Items / Categories tabs */
+.tabs { display: flex; gap: 4px; border-bottom: 2px solid #bdc3c7; margin-bottom: 16px; }
+.tab, .tabActive { padding: 10px 20px; font-size: 15px; background: none; border: none; cursor: pointer; color: #7f8c8d; font-weight: 500; margin-bottom: -2px; }
+.tabActive { color: var(--brand-text); font-weight: 700; border-bottom: 3px solid var(--brand); }

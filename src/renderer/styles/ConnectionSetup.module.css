@@ -1,4 +1,5 @@
 .card {
+  composes: entryCard from './shared.module.css';
   max-width: 460px;
 }
 
@@ -91,6 +92,7 @@
 
 /* Taller than the sign-in card: scroll on small windows instead of cutting the top off. */
 .screen {
+  composes: entryScreen from './shared.module.css';
   height: auto;
   min-height: 100vh;
   overflow-y: auto;

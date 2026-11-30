@@ -1,0 +1,66 @@
+.overlay {
+  composes: overlay from '../../styles/shared.module.css';
+  background: rgba(0, 0, 0, 0.4);
+  z-index: 1500;
+}
+
+.modal {
+  composes: modal modalScroll from '../../styles/shared.module.css';
+  width: 420px;
+}
+
+.modal h3 {
+  margin: 0 0 16px 0;
+  font-size: 17px;
+}
+
+.formLabel {
+  composes: formLabel from '../../styles/shared.module.css';
+}
+
+.formLabel input,
+.formLabel select {
+  padding: 8px 10px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  font-size: 14px;
+  color: #222;
+}
+
+.formLabel input:disabled {
+  background: #f5f5f5;
+  color: #888;
+}
+
+.hint {
+  composes: fieldHint from '../../styles/shared.module.css';
+}
+
+.modalActions {
+  composes: modalActions from '../../styles/shared.module.css';
+  margin-top: 8px;
+}
+
+.cancelBtn {
+  composes: cancelBtn from '../../styles/shared.module.css';
+}
+
+.saveBtn {
+  composes: saveBtn from '../../styles/shared.module.css';
+}
+
+.saveBtn:disabled,
+.cancelBtn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.row2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.error {
+  composes: formError from '../../styles/shared.module.css';
+}

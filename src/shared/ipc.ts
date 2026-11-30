@@ -33,6 +33,7 @@ import type {
   UnprintedKot,
   PrintOrderResponse,
   ManagedUser,
+  EditorPinStatus,
   PermissionInfo,
   UserGroup,
   SaveGroupPayload,
@@ -126,6 +127,8 @@ export const IpcChannels = {
   CREATE_USER: 'create-user',
   UPDATE_USER: 'update-user',
   SET_USER_ACTIVE: 'set-user-active',
+  LIST_EDITOR_PINS: 'list-editor-pins',
+  SET_EDITOR_PIN: 'set-editor-pin',
   LIST_GROUPS: 'list-groups',
   LIST_PERMISSIONS: 'list-permissions',
   LIST_GROUP_MEMBERSHIPS: 'list-group-memberships',
@@ -182,9 +185,12 @@ export const IpcChannels = {
   SAVE_MENU_ITEM: 'save-menu-item',
   GET_MENU_ITEM: 'get-menu-item',
   PLACE_ORDER: 'place-order',
-  LIST_TAKEAWAY_DRAFTS: 'list-takeaway-drafts',
-  SAVE_TAKEAWAY_DRAFT: 'save-takeaway-draft',
-  DELETE_TAKEAWAY_DRAFT: 'delete-takeaway-draft',
+  // order queue (docs/ORDER_QUEUE.md)
+  GET_ORDER_QUEUE: 'get-order-queue',
+  RETRY_QUEUED_ORDER: 'retry-queued-order',
+  GET_ORDER_SYNC_LOG: 'get-order-sync-log',
+  SYNC_ORDERS_NOW: 'sync-orders-now',
+  PRINT_QUEUED_KOT: 'print-queued-kot',
   SAVE_MANAGED_TABLE: 'save-managed-table',
   SET_MANAGED_TABLE_ACTIVE: 'set-managed-table-active',
   SET_MANAGED_TABLE_STATUS: 'set-managed-table-status',
@@ -213,6 +219,9 @@ export const IpcChannels = {
   PRINTER_STATUS: 'printer-status',
   SERVER_STATUS: 'server-status',
   OFFLINE_STATUS: 'offline-status', // offline mode: connection and local copy (push)
+  ORDER_QUEUE_STATUS: 'order-queue-status', // order queue: requests waiting to reach the database (push)
+  ORDER_QUEUE_EVENT: 'order-queue-event', // order queue: a request nobody was waiting for was placed or failed (push)
+  ORDER_SYNC_LOG: 'order-sync-log', // order sync page: a request left the queue, placed or not (push)
   LIVE_CHANGED: 'live-changed', // live updates: this outlet's orders or tables changed (push, docs/LIVE_UPDATES.md)
   GET_OFFLINE_STATUS: 'get-offline-status',
   // app updates (see docs/APP_UPDATES.md)
@@ -294,6 +303,9 @@ export interface ElectronApi {
   createUser(payload: CreateUserPayload): Promise<void>;
   updateUser(payload: UpdateUserPayload): Promise<void>;
   setUserActive(userId: string, isActive: boolean): Promise<void>;
+  /** Approval PINs (docs/APPROVAL_PIN.md): editors that have one; set (4 to 6 digits) or clear (null). */
+  listEditorPins(): Promise<EditorPinStatus[]>;
+  setEditorPin(userId: string, pin: string | null): Promise<void>;
   listGroups(): Promise<UserGroup[]>;
   listPermissions(): Promise<PermissionInfo[]>;
   listGroupMemberships(): Promise<GroupMembership[]>;

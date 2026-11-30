@@ -1,5 +1,11 @@
 // Shared types: imported by both the Electron main process and the React renderer.
 
+export interface EditorPinStatus {
+  userId: string;
+  setAt: string;
+}
+
+
 export interface OrderItem {
   id: string;
   menuItemId?: string;

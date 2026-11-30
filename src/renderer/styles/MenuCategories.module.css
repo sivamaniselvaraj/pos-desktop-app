@@ -25,3 +25,24 @@
 .unsaved { display: flex; align-items: center; gap: 10px; background: #fff8e1; border: 1px solid #ffe08a; color: #7a5b00; border-radius: 6px; padding: 8px 12px; margin: 0 0 12px 0; font-size: 13px; }
 .unsaved span { flex: 1; }
 .add:disabled { opacity: 0.5; cursor: default; }
+
+/* Add / Rename category window. Box, fields and button row come from shared.module.css. */
+.modalOverlay {
+  composes: overlay from './shared.module.css';
+  background: rgba(0, 0, 0, 0.4);
+  z-index: 1500;
+}
+
+.cancelBtn {
+  composes: cancelBtn from './shared.module.css';
+}
+
+.saveBtn {
+  composes: saveBtn from './shared.module.css';
+}
+
+.saveBtn:disabled,
+.cancelBtn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

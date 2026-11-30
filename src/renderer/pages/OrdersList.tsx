@@ -4,23 +4,22 @@ import { useConfirm } from '../context/ConfirmContext';
 import { Toast } from '../components/Toast';
 import { Icon } from '../components/Icon';
 import { OrderDetailModal } from '../components/OrderDetailModal';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../auth/AuthContext';
 import { ApprovalModal } from '../components/ApprovalModal';
 import { DiscountModal } from '../components/DiscountModal';
 import type {
   OrderListRow,
   OrderListStatus,
   OrderDetailItem,
-  OrderActivityLogEntry,
   EditorApproval,
   OrderDiscountMode,
   OrderDiscountInfo,
 } from '@shared/types';
 import { DINE_IN_ORDER_TYPE, PICK_UP_ORDER_TYPE } from '../../shared/types';
-import pageStyles from '../styles/Page.module.css';
+import shared from '../styles/shared.module.css';
 import styles from '../styles/OrdersList.module.css';
 import { formatMoney as formatCurrency, displayInvoiceNumber } from '../lib/format';
-import { useLiveChange } from '../hooks/useLiveChange';
+import { useLiveChange } from '../live/useLiveChange';
 
 
 const PAGE_SIZE = 25;
@@ -91,9 +90,7 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
   // order that predates the invoice_number column.
   const [detailInvoiceNumber, setDetailInvoiceNumber] = useState<string | null>(null);
   const [detailOrders, setDetailOrders] = useState<{ id: string; orderNumber: number }[]>([]);
-  
   const [detailItems, setDetailItems] = useState<OrderDetailItem[]>([]);
-  const [detailLog, setDetailLog] = useState<OrderActivityLogEntry[]>([]);
   const [detailDiscounts, setDetailDiscounts] = useState<OrderDiscountInfo[]>([]);
   // Discount entered straight from the grid (no need to open the item view).
   const [discountRow, setDiscountRow] = useState<{ row: OrderListRow; orderIds: string[] } | null>(null);
@@ -351,14 +348,10 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
   // order type. A dine-in invoice returns every round; a pickup/delivery
   // invoice returns its single order.
   async function fetchDetail(invoiceNumber: string) {
-    const [detail] = await Promise.all([
-      window.api.getInvoiceOrderDetail(invoiceNumber),
-     // window.api.getInvoiceActivityLog(invoiceNumber),
-    ]);
+    const detail = await window.api.getInvoiceOrderDetail(invoiceNumber);
     setDetailOrders(detail.orders);
     setDetailItems(detail.items);
     setDetailDiscounts(detail.discounts ?? []);
-    setDetailLog(detail.log ?? []);
   }
 
   async function openDetail(row: OrderListRow) {
@@ -391,11 +384,10 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
     setDetailInvoiceNumber(null);
     setDetailOrders([]);
     setDetailItems([]);
-    setDetailLog([]);
     setDetailDiscounts([]);
   }
 
-  // The write itself may throw (wrong editor credentials etc.) — that error
+  // The write itself may throw (wrong approval PIN etc.) — that error
   // propagates to ApprovalModal. Refreshes after a successful write are
   // swallowed so a refresh hiccup is never shown as an approval failure.
   async function refreshAfterWrite(): Promise<void> {
@@ -462,7 +454,7 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
   );
 
   return (
-    <div className={pageStyles.page}>
+    <div className={shared.adminPage}>
       <div className={styles.titleRow}>
         <h2>Orders</h2>
         {(onNewOrder && canPlaceOrder) && (
@@ -546,13 +538,13 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
             className={styles.refreshBtn}
             onClick={() => void load(true)}
             disabled={loading || refreshing}
-            title="Reload orders now (the list also refreshes every 10 seconds)"
+            title="Reload orders now (the list also updates by itself when an order changes)"
           >
             <Icon name="refresh" size={14} />
             {refreshing ? 'Updating…' : 'Refresh'}
           </button>
           {updatedAt && (
-            <span className={styles.updatedAt} title="The list refreshes itself every 10 seconds">
+            <span className={styles.updatedAt} title="The list updates by itself when an order changes">
               {refreshFailed ? 'Could not refresh, showing the list from ' : 'Updated '}
               {updatedAt.toLocaleTimeString()}
             </span>
@@ -562,11 +554,11 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
 
       <Toast message={message} />
       {error && <p className={styles.error}>{error}</p>}
-      {loading && <p className={pageStyles.muted}>Loading orders…</p>}
+      {loading && <p className={shared.pageMuted}>Loading orders…</p>}
 
       {!loading && !error && (
         <>
-          <table className={pageStyles.table}>
+          <table className={shared.dataTable}>
             <thead>
               <tr>
                 <th>Order / Table</th>
@@ -584,7 +576,7 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
             <tbody>
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className={pageStyles.muted}>
+                  <td colSpan={10} className={shared.pageMuted}>
                     No orders match this filter.
                   </td>
                 </tr>
@@ -777,7 +769,7 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
               : undefined
           }
           items={detailItems}
-          log={detailLog}
+          loadLog={() => window.api.getInvoiceActivityLog(detailOrder?.invoiceNumber!)}
           loading={detailLoading}
           editable={canEditItems}
           onClose={closeDetail}
@@ -813,7 +805,7 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
         <div className={styles.modalOverlay} onClick={() => setCancelTarget(null)}>
           <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
             <h3>{cancelTarget.title}</h3>
-            {cancelTarget.summary && <p className={pageStyles.muted}>{cancelTarget.summary}</p>}
+            {cancelTarget.summary && <p className={shared.pageMuted}>{cancelTarget.summary}</p>}
             <label className={styles.formLabel}>
               Reason (required)
               <textarea

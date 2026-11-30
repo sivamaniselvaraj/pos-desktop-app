@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { ConnectionSetupStatus, ConnectionValueSource } from '@shared/connectionTypes';
+import { AppLogo } from '../components/AppLogo';
 import { Icon } from '../components/Icon';
-import loginStyles from '../styles/Login.module.css';
+import shared from '../styles/shared.module.css';
 import styles from '../styles/ConnectionSetup.module.css';
 
 /**
@@ -72,23 +73,21 @@ export function ConnectionSetup({ status, onCancel }: Props) {
   );
 
   return (
-    <div className={`${loginStyles.screen} ${styles.screen}`}>
-      <form className={`${loginStyles.card} ${styles.card}`} onSubmit={handleSubmit}>
-        <div className={loginStyles.brand}>
-          <span className={loginStyles.brandIcon}>
-            <Icon name="settings" size={22} />
-          </span>
-          <span className={loginStyles.brandText}>Virunthagam</span>
+    <div className={styles.screen}>
+      <form className={styles.card} onSubmit={handleSubmit}>
+        <div className={shared.entryBrand}>
+          <AppLogo size={40} />
+          <span className={shared.entryBrandText}>Virunthagam</span>
         </div>
 
-        <h1 className={loginStyles.heading}>Connection setup</h1>
-        <p className={loginStyles.sub}>
+        <h1 className={shared.entryHeading}>Connection setup</h1>
+        <p className={shared.entrySub}>
           {status.complete
             ? 'Change the database and outlet this PC uses.'
             : 'Enter these once for this PC. They are saved on this PC, so no environment variables are needed.'}
         </p>
 
-        <label className={loginStyles.field}>
+        <label className={shared.entryField}>
           <span>Database URL</span>
           <input
             type="url"
@@ -105,7 +104,7 @@ export function ConnectionSetup({ status, onCancel }: Props) {
           </small>
         </label>
 
-        <label className={loginStyles.field}>
+        <label className={shared.entryField}>
           <span>Auth token</span>
           <div className={styles.tokenRow}>
             <input
@@ -131,7 +130,7 @@ export function ConnectionSetup({ status, onCancel }: Props) {
           </small>
         </label>
 
-        <label className={loginStyles.field}>
+        <label className={shared.entryField}>
           <span>Outlet id</span>
           <input
             type="text"
@@ -154,7 +153,7 @@ export function ConnectionSetup({ status, onCancel }: Props) {
         )}
 
         {error && (
-          <div className={loginStyles.error}>
+          <div className={shared.entryError}>
             <Icon name="error" size={16} />
             <span>{error}</span>
           </div>
@@ -167,9 +166,9 @@ export function ConnectionSetup({ status, onCancel }: Props) {
           </div>
         ) : (
           <>
-            <button type="submit" className={loginStyles.submit} disabled={saving}>
+            <button type="submit" className={shared.entrySubmit} disabled={saving}>
               {saving ? (
-                <Icon name="spinner" size={18} className={loginStyles.spin} />
+                <Icon name="spinner" size={18} className={shared.entrySpin} />
               ) : (
                 <Icon name="save" size={16} />
               )}

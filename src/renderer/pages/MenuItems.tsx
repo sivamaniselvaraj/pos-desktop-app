@@ -6,10 +6,9 @@ import { Icon } from '../components/Icon';
 import { MenuItemFormModal } from '../components/MenuItemFormModal';
 import { MenuOffReasonModal } from '../components/MenuOffReason';
 import { MenuCategories } from '../components/MenuCategories';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../auth/AuthContext';
 import type { MenuCacheSnapshot, MenuCategory, MenuItemRecord, SaveMenuItemPayload } from '@shared/types';
-import tabStyles from '../styles/MenuCategories.module.css';
-import pageStyles from '../styles/Page.module.css';
+import shared from '../styles/shared.module.css';
 import styles from '../styles/MenuItems.module.css';
 import { formatDateTime } from '../lib/format';
 
@@ -86,12 +85,12 @@ export function MenuItemsPage() {
   };
   if (!can('menu.categories.view')) return <MenuItemsList />;
   return (
-    <div className={pageStyles.page}>
-      <div className={tabStyles.tabs}>
-        <button className={tab === 'items' ? tabStyles.tabActive : tabStyles.tab} onClick={() => void goTab('items')}>
+    <div className={shared.adminPage}>
+      <div className={styles.tabs}>
+        <button className={tab === 'items' ? styles.tabActive : styles.tab} onClick={() => void goTab('items')}>
           Items
         </button>
-        <button className={tab === 'categories' ? tabStyles.tabActive : tabStyles.tab} onClick={() => void goTab('categories')}>
+        <button className={tab === 'categories' ? styles.tabActive : styles.tab} onClick={() => void goTab('categories')}>
           Categories
         </button>
       </div>
@@ -373,7 +372,7 @@ function MenuItemsList({ embedded = false }: { embedded?: boolean }) {
   }
 
   return (
-    <div className={embedded ? undefined : pageStyles.page}>
+    <div className={embedded ? undefined : shared.adminPage}>
       <div className={styles.header}>
         <h2>Menu Items</h2>
         <div style={{ display: 'flex', gap: 8 }}>
@@ -390,7 +389,7 @@ function MenuItemsList({ embedded = false }: { embedded?: boolean }) {
         </div>
       </div>
 
-      <p className={pageStyles.muted}>
+      <p className={shared.pageMuted}>
         {snapshot.lastRefreshedAt
           ? `Last refreshed: ${formatDateTime(snapshot.lastRefreshedAt)}`
           : 'Not yet refreshed.'}
@@ -463,19 +462,19 @@ function MenuItemsList({ embedded = false }: { embedded?: boolean }) {
       {!message && snapshot.lastError && <p className={styles.error}>{snapshot.lastError}</p>}
 
       {loading ? (
-        <p className={pageStyles.muted}>Loading…</p>
+        <p className={shared.pageMuted}>Loading…</p>
       ) : snapshot.items.length === 0 ? (
-        <p className={pageStyles.muted}>
+        <p className={shared.pageMuted}>
           No menu items cached yet. Check OUTLET_ID is configured for this machine, then Refresh.
         </p>
       ) : filteredItems.length === 0 ? (
-        <p className={pageStyles.muted}>
+        <p className={shared.pageMuted}>
           No menu items match{searchQuery ? <> &quot;{searchQuery}&quot;</> : ' this category'}.
         </p>
       ) : groups.length === 0 ? (
-        <p className={pageStyles.muted}>No {statusFilter === 'on' ? 'items that are on' : 'items that are off'} {searchQuery ? 'match your search' : 'right now'}.</p>
+        <p className={shared.pageMuted}>No {statusFilter === 'on' ? 'items that are on' : 'items that are off'} {searchQuery ? 'match your search' : 'right now'}.</p>
       ) : (
-        <table className={pageStyles.table}>
+        <table className={shared.dataTable}>
           <thead>
             <tr>
               {canManage && (
@@ -514,7 +513,7 @@ function MenuItemsList({ embedded = false }: { embedded?: boolean }) {
                         />
                       )}
                       <strong>{group.name}</strong>
-                      <span className={pageStyles.muted}>
+                      <span className={shared.pageMuted}>
                         {group.items.length} item{group.items.length === 1 ? '' : 's'} · {onCount} on
                       </span>
                       {canManage && (

@@ -158,3 +158,369 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+/* ---- Admin pages: page area, white section, note, label/value row, data table ----
+   The page title size is wrapped in :where() so a screen's own h2 rule (for example
+   .titleRow h2 on the Orders list) always wins, whatever order the CSS files load in. */
+
+.adminPage {
+  composes: page;
+}
+
+.adminPage :where(h2) {
+  font-size: 22px;
+  margin-bottom: 20px;
+}
+
+.pageSection {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 20px;
+  margin-bottom: 20px;
+}
+
+.pageSection h3 {
+  font-size: 15px;
+  margin-bottom: 12px;
+}
+
+.pageMuted {
+  composes: mutedText;
+  margin-bottom: 12px;
+  line-height: 1.5;
+}
+
+.pageField {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--light);
+  font-size: 13px;
+}
+
+.pageField code,
+.pageMuted code {
+  background: var(--light);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.dataTable {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  font-size: 13px;
+}
+
+.dataTable th,
+.dataTable td {
+  text-align: left;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.dataTable th {
+  background: var(--light);
+  font-weight: 600;
+}
+
+/* ---- List pages: title row, Add button, search and filter, badge, row buttons ---- */
+
+.listHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.listHeader h2 {
+  margin: 0;
+}
+
+.addBtn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  background: var(--brand);
+  color: var(--on-brand);
+  border: none;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.addBtn:hover {
+  background: var(--brand-dark);
+}
+
+.filters {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.searchInput {
+  flex: 1;
+  max-width: 320px;
+  padding: 8px 12px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.statusSelect {
+  padding: 8px 12px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  font-size: 13px;
+  background: white;
+}
+
+.badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 700;
+  color: white;
+  text-transform: capitalize;
+}
+
+.rowActions {
+  display: flex;
+  gap: 6px;
+}
+
+.iconBtn {
+  padding: 6px;
+  background: white;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #444;
+}
+
+.iconBtn:hover:not(:disabled) {
+  background: #f5f5f5;
+  border-color: #999;
+}
+
+.iconBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ---- Form modals (Add / Edit windows on admin pages) ---- */
+
+.formOverlay {
+  composes: overlay;
+  background: rgba(0, 0, 0, 0.4);
+  z-index: 1000;
+}
+
+.formModal {
+  composes: modal modalScroll;
+  width: 420px;
+}
+
+.formModal h3 {
+  margin: 0 0 16px 0;
+  font-size: 17px;
+}
+
+.formField {
+  composes: formLabel;
+}
+
+.formField input,
+.formField select {
+  padding: 8px 10px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  font-size: 14px;
+  color: #222;
+}
+
+.formField input:disabled {
+  background: #f5f5f5;
+  color: #888;
+}
+
+.formActions {
+  composes: modalActions;
+  margin-top: 8px;
+}
+
+.formCancel {
+  composes: cancelBtn;
+}
+
+.formSave {
+  composes: saveBtn;
+}
+
+.formSave:disabled,
+.formCancel:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* ---- Settings sections (Settings page and the tabs other modules add to it) ---- */
+
+.settingsSection {
+  background: white;
+  border-radius: 8px;
+  padding: 24px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.settingsTitle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 18px;
+  font-weight: 600;
+  margin: 0 0 20px 0;
+  color: #333;
+}
+
+.settingsHint {
+  display: block;
+  font-size: 12px;
+  color: #999;
+}
+
+@media (max-width: 600px) {
+  .settingsSection {
+    padding: 16px;
+  }
+}
+
+/* ---- Sign-in style screens (Sign in, Connection setup). Each screen sets its own
+   .screen height and .card max-width. ---- */
+
+.entryScreen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #1f2937 0%, #111827 100%);
+  padding: 20px;
+}
+
+.entryCard {
+  width: 100%;
+  background: #fff;
+  border-radius: 12px;
+  padding: 32px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3);
+  display: flex;
+  flex-direction: column;
+}
+
+.entryBrand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 28px;
+}
+
+.entryBrandText {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.entryHeading {
+  font-size: 22px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.entrySub {
+  font-size: 13px;
+  color: var(--gray);
+  margin-bottom: 24px;
+}
+
+.entryField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 16px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--dark);
+}
+
+.entryField input {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.entryField input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 18%, transparent);
+}
+
+.entryError {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: var(--danger);
+  padding: 10px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  margin-bottom: 16px;
+}
+
+.entrySubmit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 11px;
+  margin-top: 4px;
+  background: var(--primary);
+  color: var(--on-brand);
+  border: none;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.entrySubmit:hover:not(:disabled) {
+  background: var(--primary-dark);
+}
+
+.entrySubmit:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.entrySpin {
+  animation: spin 1s linear infinite;
+}
+
+/* ---- New order: small upper-case label and grey note (New order page and the table picker) ---- */
+
+.upperLabel { font-size: 11px; font-weight: 700; letter-spacing: .06em; color: #777; text-transform: uppercase; margin-bottom: 8px; }
+
+.smallMuted { font-size: 12.5px; color: #777; }

@@ -1,10 +1,10 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider } from './auth/AuthContext';
 import { ConfirmProvider } from './context/ConfirmContext';
 import './styles/globals.css';
-import { applySavedBrand } from './lib/brand';
+import { applySavedBrand } from './settings/brandSettings';
 
 // The business's colour from the last run, before anything paints (sign-in then confirms it).
 applySavedBrand();

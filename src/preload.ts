@@ -12,6 +12,7 @@ import type {
   PrintMethod,
   PrintOrderResponse,
   ManagedUser,
+  EditorPinStatus,
   UserGroup,
   PermissionInfo,
   GroupMembership,
@@ -132,6 +133,8 @@ const api: ElectronApi = {
   updateUser: (payload) => ipcRenderer.invoke(IpcChannels.UPDATE_USER, payload) as Promise<void>,
   setUserActive: (userId, isActive) =>
     ipcRenderer.invoke(IpcChannels.SET_USER_ACTIVE, userId, isActive) as Promise<void>,
+  listEditorPins: () => ipcRenderer.invoke(IpcChannels.LIST_EDITOR_PINS) as Promise<EditorPinStatus[]>,
+  setEditorPin: (userId, pin) => ipcRenderer.invoke(IpcChannels.SET_EDITOR_PIN, userId, pin) as Promise<void>,
   listGroups: () => ipcRenderer.invoke(IpcChannels.LIST_GROUPS) as Promise<UserGroup[]>,
   listPermissions: () =>
     ipcRenderer.invoke(IpcChannels.LIST_PERMISSIONS) as Promise<PermissionInfo[]>,

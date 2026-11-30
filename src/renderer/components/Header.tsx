@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon';
-import { AlertBell } from './AlertBell';
+import { AlertBell } from '../alerts/AlertBell';
 import type { DesktopAlert } from '@shared/alertTypes';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../auth/AuthContext';
 import type { ServerStatus } from '@shared/types';
 import type { OfflineStatus } from '@shared/offlineTypes';
-import { connectionLabel, localCopyLine, shortTime } from '../lib/offline';
+import { connectionLabel, localCopyLine, shortTime } from '../offline/offline';
 import styles from '../styles/Header.module.css';
 
 interface HeaderProps {

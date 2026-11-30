@@ -9,20 +9,6 @@
 .seg .segOn { background: #fff; color: var(--brand-text); box-shadow: 0 1px 3px rgba(0,0,0,.15); }
 .warn { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 8px; padding: 8px 12px; font-size: 13px; margin-bottom: 10px; }
 .info { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 11px 14px; font-size: 13px; color: #555; margin-bottom: 14px; }
-.label { font-size: 11px; font-weight: 700; letter-spacing: .06em; color: #777; text-transform: uppercase; margin-bottom: 8px; }
-.muted { font-size: 12.5px; color: #777; }
-.tables { margin-bottom: 14px; }
-.floors { display: flex; gap: 22px; flex-wrap: wrap; }
-.floorName { font-size: 11px; color: #777; margin-bottom: 5px; }
-.tableRow { display: flex; gap: 8px; flex-wrap: wrap; }
-.tb { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 7px 14px; border: 1px solid #d9dce1; border-radius: 10px; background: #fff; min-width: 78px; cursor: pointer; font: inherit; }
-.tb b { font-size: 14px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}
-.tb i { font-style: normal; font-size: 11px; color: #777; white-space: nowrap; }
-.tbFree b { color: #15803d; }
-.tbOcc { border-color: #93c5fd; background: #eff6ff; }
-.tbOcc b { color: #1d4ed8; }
-.tb:disabled { opacity: .45; background: #f3f4f6; cursor: not-allowed; }
-.tbSel { border: 2px solid var(--brand); background: var(--brand-softer); padding: 6px 13px; }
 .searchRow { display: flex; gap: 12px; margin-bottom: 12px; }
 .search { flex: 1; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border: 1px solid #d9dce1; border-radius: 8px; background: #fff; color: #777; }
 .searchOn { border: 2px solid var(--brand); padding: 0 11px; }
@@ -43,7 +29,7 @@
 .catOn small { background: rgba(255,255,255,.25); color: #fff; }
 .scroll { flex: 1; overflow-y: auto; padding-bottom: 24px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
-.card { position: relative; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; min-height: 120px; cursor: pointer; user-select: none; transition: border-color .12s, background .12s, transform .06s; }
+.card { position: relative; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; min-height: 120px; cursor: pointer; user-select: none; touch-action: manipulation; transition: transform .06s; }
 .card:hover { border-color: var(--brand); }
 .card:active { transform: scale(.98); }
 .card:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
@@ -126,3 +112,10 @@
 
 .discountLine { color: #c62828; }
 .discountFail { background: #fdecea; color: #b71c1c; border-radius: 8px; padding: 8px 10px; font-size: 12px; text-align: left; margin: 8px 0 0; }
+
+/* Order queue (docs/ORDER_QUEUE.md): saved on this computer, still being sent; or refused. Status colours stay fixed. */
+.sendingIcon { composes: okIcon; background: #dbeafe; color: #1d4ed8; }
+.failIcon { composes: okIcon; background: #fdecea; color: #b71c1c; }
+.queueNote { background: #eff6ff; color: #1e3a8a; border-radius: 8px; padding: 8px 10px; font-size: 12px; text-align: left; margin: 8px 0 0; line-height: 1.4; }
+.wasRef { font-weight: 500; color: #666; font-size: 12px; }
+.queueError { font-weight: 500; font-size: 12px; max-width: 220px; text-align: right; word-break: break-word; }
