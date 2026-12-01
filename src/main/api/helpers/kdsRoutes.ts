@@ -2,7 +2,7 @@
 
 import type { Express } from 'express';
 import { createHash } from 'crypto';
-import { getKotBoard, moveKot } from '../../kotManager';
+import { getKotBoard, moveKot } from '../../kot/kotManager';
 import { deviceUserId } from '../apiSecurity';
 import { tablesError, UUID } from './routeHelpers';
 

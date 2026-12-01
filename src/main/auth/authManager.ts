@@ -1,10 +1,10 @@
-import { config, setRuntimeOutletId } from './config';
-import { connection } from './connectionSetup';
-import { db, type UserProfile } from './data';
-import { refreshMenuCache, clearMenuCache } from './menuCache';
-import { refreshLocalCopy } from './offlineManager';
-import { setAccessSessionUser } from './accessManager';
-import type { AuthResult, AuthUser } from '../shared/types';
+import { config, setRuntimeOutletId } from '../config';
+import { connection } from '../connectionSetup';
+import { db, type UserProfile } from '../data';
+import { refreshMenuCache, clearMenuCache } from '../menuCache';
+import { refreshLocalCopy } from '../offline/offlineManager';
+import { setAccessSessionUser } from '../settings/accessManager';
+import type { AuthResult, AuthUser } from '../../shared/types';
 
 /**
  * authManager.ts
@@ -33,7 +33,7 @@ async function toAuthUser(id: string, email: string, profile: UserProfile): Prom
 // outlet (menu cache, order entry) instead of nothing. A configured OUTLET_ID
 // always wins.
 function bindOutlet(outletId: string | null | undefined): void {
-  if (process.env.OUTLET_ID || !outletId || config.outletId === outletId) return;
+  if (process.env.outletId || !outletId || config.outletId === outletId) return;
   setRuntimeOutletId(outletId);
   void refreshMenuCache();
 }
@@ -43,7 +43,7 @@ export async function signIn(email: string, password: string): Promise<AuthResul
   try {
     const res = await db.auth.signIn(email, password);
     if (!res.ok) return { success: false, error: res.error };
-    
+
     const profile = await db.auth.loadProfile(res.user.id);
     if (!profile) {
       await db.auth.signOut();
@@ -71,7 +71,7 @@ export async function signOut(): Promise<void> {
   } catch (err) {
     console.error('Sign out error:', err);
   }
-  if (!process.env.OUTLET_ID) {
+  if (!process.env.outletId) {
     setRuntimeOutletId('');
     clearMenuCache();
   }

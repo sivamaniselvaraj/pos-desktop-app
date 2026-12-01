@@ -1,5 +1,5 @@
 /** Version checks for the app release policy (no Electron imports, so they can be tested alone). */
-import type { ReleasePolicy } from '../shared/types';
+import type { ReleasePolicy } from '../../shared/types';
 
 /** Compares "1.2.3" style versions (pre-release tags ignored). <0, 0, >0. */
 export function compareVersions(a: string, b: string): number {

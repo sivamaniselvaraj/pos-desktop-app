@@ -1,7 +1,7 @@
 import { EventEmitter } from 'events';
 import { db } from './data';
 import { printOrderEscpos, printKot } from './printerManager';
-import { getPrinterFor } from './settingsManager';
+import { getPrinterFor } from './settings/settingsManager';
 import { config } from './config';
 import { mergeTaxBreakdowns } from '../shared/orderTotals';
 import { loadPendingPrintState, type PersistentIdSet } from './pendingPrintState';

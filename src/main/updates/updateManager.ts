@@ -17,18 +17,12 @@ import { app, BrowserWindow } from 'electron';
 import { join } from 'path';
 import { readFileSync, writeFileSync } from 'fs';
 import { autoUpdater, type UpdateInfo } from 'electron-updater';
-import { config } from './config';
-import { db } from './data';
-import { printQueue } from './printQueueManager';
+import { config } from '../config';
+import { db } from '../data';
+import { printQueue } from '../printQueueManager';
 import { policyBlocks } from './updatePolicy';
-import {
-  type InstallCheck,
-  type ReleasePolicy,
-  type UpdateChannel,
-  type UpdateStatus,
-} from '../shared/types';
-
-import { IpcChannels } from '../shared/ipc';
+import { IpcChannels } from '../../shared/ipc';
+import type { InstallCheck, ReleasePolicy, UpdateChannel, UpdateStatus } from '../../shared/types';
 
 const FIRST_CHECK_DELAY_MS = 60_000; // let the app finish starting first
 const CHECK_EVERY_MS = 4 * 60 * 60_000; // 4 hours
@@ -66,7 +60,7 @@ function notesText(info: UpdateInfo): string | undefined {
   const n = info.releaseNotes;
   if (!n) return undefined;
   if (typeof n === 'string') return n;
-  return n.map((x:any) => x.note ?? '').filter(Boolean).join('\n\n') || undefined;
+  return n.map((x) => x.note ?? '').filter(Boolean).join('\n\n') || undefined;
 }
 
 function feedUrl(channel: UpdateChannel): string {
@@ -153,7 +147,7 @@ export async function getInstallCheck(): Promise<InstallCheck> {
 /**
  * Closes the app, runs the downloaded installer silently and reopens the app.
  * Windows asks for permission (UAC) because the app is installed for all users.
- * Nothing is lost: drafts, pending print stamps and settings are already on
+ * Nothing is lost: pending print stamps and settings are already on
  * disk, and KOT reconciliation prints anything left unprinted on the next start.
  */
 export function installUpdate(): void {

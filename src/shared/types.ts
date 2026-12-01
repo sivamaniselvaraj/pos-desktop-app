@@ -8,7 +8,7 @@ export interface EditorPinStatus {
 
 export interface OrderItem {
   id: string;
-  menuItemId?: string;
+  menuItemId: string;
   name: string;
   quantity: number;
   unitPrice: number;
@@ -120,6 +120,11 @@ export interface FoodOrder {
   placedBy?: string;
   /** Dine-in order that is not its table's first round (the table already had an earlier, not cancelled order on the same invoice). The KOT prints "RUNNING ORDER". */
   isRunningOrder?: boolean;
+  /**
+   * Set on a KOT printed while the order waited in the order queue (docs/ORDER_QUEUE.md): the
+   * order has no number yet, so the KOT shows this reference ("Q-7F3C") and an OFFLINE KOT line.
+   */
+  offlineRef?: string;
   /**
    * Format YYYY-MM-DD-NNNNN (assign_invoice_number() trigger, db/schema.sql).
    * Assigned once per dine-in table batch (every round on that table shares
@@ -587,8 +592,7 @@ export interface PlaceOrderLine {
 }
 
 export interface PlaceOrderPayload {
-  placedBy: string;
-  orderType: OrderType;
+   orderType: OrderType;
   /** Required for dine-in. */
   tableId?: string;
   items: PlaceOrderLine[];
@@ -597,18 +601,39 @@ export interface PlaceOrderPayload {
   notes?: string;
   /** A discount or complimentary given while placing the order (the same rules as the Orders list). Needs orders.discount and a reason. */
   discount?: { mode: 'percent' | 'amount' | 'complimentary'; value?: number; reason: string };
+  /**
+   * The request id (docs/ORDER_QUEUE.md): 8 to 64 letters, digits, - or _. The screen makes one per
+   * order and sends the same one again on a retry, so a retry never makes a second order.
+   */
+  clientRequestId?: string;
+  /** What the order queue shows for this order, e.g. "Table 4" (display only). */
+  label?: string;
+  /** The table's number and floor, printed on its KOT if it must print while the order waits (display only). */
+  tableNumber?: string;
+  tableFloor?: string;
+  /** Who is placing it, printed on that KOT (display only). */
+  placedBy?: string;
 }
 
 export interface PlaceOrderResult {
-  orderId: string;
+ orderId: string;
   orderNumber?: number;
   invoiceNumber?: string;
-  duplicate:boolean;
   total: number;
   /** The discount taken off, when one was given. */
   discountAmount?: number;
   /** Set when the order was placed but the discount could not be applied (the order is not lost). */
   discountError?: string;
+  /** The request id the order was sent with. */
+  requestId?: string;
+  /** The temporary numbers it had while it waited offline (docs/ORDER_QUEUE.md); orderNumber / invoiceNumber are the final ones. */
+  offlineOrderRef?: string;
+  offlineInvoiceRef?: string;
+  /**
+   * Set when the database had not answered in time: the order is saved on this computer and is
+   * still being sent (orderId is empty). The screen is told when it is placed (onOrderQueueEvent).
+   */
+  queued?: import('./orderQueueTypes').OrderQueueJobView;
 }
 
 export interface TaxRate {
@@ -865,6 +890,14 @@ export interface TableCard {
    */
   managedStatus?: ManagedTableStatus;
   isActive?: boolean;
+  /**
+   * Creation time of the bill's oldest order that still has a live dish not
+   * served (order_items.status not 'served' or 'cancelled'), any waiter's;
+   * null when every dish is served or there is no bill (2026-12-01, phones'
+   * GET /api/tables `pendingSince`). Undefined on a database without
+   * db/migrations/table_pending_since.sql.
+   */
+  pendingSince?: string | null;
 }
 export type PaymentMethod = 'card' | 'cash' | 'upi' | 'part-payment';
 

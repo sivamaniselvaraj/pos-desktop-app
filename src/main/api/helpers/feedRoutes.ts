@@ -2,7 +2,7 @@
 
 import type { Express } from 'express';
 import { getCachedMenuItems } from '../../menuCache';
-import { openStream, since as notificationsSince } from '../../notificationHub';
+import { openStream, since as notificationsSince } from '../../alerts/notificationHub';
 import { deviceIdOf, publicMenuItem } from '../apiSecurity';
 
 /** The notification stream, the notification list and the menu. */

@@ -6,7 +6,8 @@ import type { FoodOrder, PrinterInfo, HeaderConfig } from '../shared/types';
 import { printHtml, renderBillHtml, renderKotHtml, renderTestHtml } from './htmlPrintHelper';
 import { printImage } from './imagePrintHelper';
 import { printBillEscPos, printKotEscPos, testPrintEscPos } from './epsPrintHelper';
-import { journalPrint } from './logger';
+import { journalPrint, type PrintJournalEntry} from './logger/logger';
+import { db } from './data';
 
 const electron = typeof process !== 'undefined' && process.versions && !!process.versions.electron;
 

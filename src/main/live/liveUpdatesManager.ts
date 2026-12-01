@@ -1,10 +1,10 @@
 import type { BrowserWindow } from 'electron';
-import { db, offline, onLocalWrite } from './data';
-import { config } from './config';
-import { IpcChannels } from '../shared/ipc';
-import type { LiveChange, LiveChangeScope } from '../shared/liveTypes';
-import { broadcastChange } from './notificationHub';
-import { invalidateTablesForPhones } from './remoteOrderManager';
+import { db, offline, onLocalWrite } from '../data';
+import { config } from '../config';
+import { IpcChannels } from '../../shared/ipc';
+import type { LiveChange, LiveChangeScope } from '../../shared/liveTypes';
+import { broadcastChange } from '../alerts/notificationHub';
+import { invalidateTablesForPhones } from '../api/remoteOrderManager';
 
 /**
  * liveUpdates.ts: keeps the screens and the phones current without a refresh

@@ -62,6 +62,28 @@ export interface SnapshotRow {
   checkedAt: string;
 }
 
+/**
+ * One order request in the order queue (docs/ORDER_QUEUE.md), as the queue
+ * keeps it. Not bound to the outlet like the copied reads: an order that has
+ * not reached the database is never wiped; each row carries its outlet.
+ */
+export interface QueuedOrderRow {
+  id: string;
+  kind: 'pos' | 'phone';
+  label: string;
+  payload: unknown;
+  outletId: string;
+  createdAt: string;
+  attempts: number;
+  state: 'waiting' | 'sending' | 'retrying' | 'failed';
+  lastError: string | null;
+  nextAttemptAt: string | null;
+  retriedAt?: string;
+  kotPrinted?: boolean;
+  offlineOrderRef?: string;
+  offlineInvoiceRef?: string;
+}
+
 export interface LocalStoreInfo {
   path: string;
   encrypted: boolean;
@@ -90,6 +112,27 @@ const MIGRATIONS: string[] = [
      checked_at text not null
    );
    create index snapshots_scope on snapshots(scope);`,
+  // 2026-11-30: the order queue (docs/ORDER_QUEUE.md). seq keeps the order they were placed in.
+  `create table order_queue (
+     id              text primary key,
+     seq             integer not null,
+     kind            text not null,
+     label           text not null,
+     payload         text not null,
+     outlet_id       text not null,
+     created_at      text not null,
+     attempts        integer not null default 0,
+     state           text not null,
+     last_error      text,
+     next_attempt_at text,
+     retried_at      text
+   );
+   create index order_queue_seq on order_queue(seq);`,
+  // 2026-11-30: the KOT of a queued order was printed while it waited.
+  `alter table order_queue add column kot_printed integer not null default 0;`,
+  // 2026-11-30: the temporary numbers a queued order was given offline ("off-118").
+  `alter table order_queue add column offline_order_ref text;
+   alter table order_queue add column offline_invoice_ref text;`,
 ];
 
 /** checked_at is only rewritten when older than this, so a busy read does not write on every call. */
@@ -259,6 +302,52 @@ export class LocalStore {
   }
 
   // -------------------------------------------------------------------------
+  // Order queue (docs/ORDER_QUEUE.md)
+  // -------------------------------------------------------------------------
+  /** Every queued order request, oldest first. */
+  loadOrderQueue(): QueuedOrderRow[] {
+    const rows = this.db
+      .prepare(
+        'select id, kind, label, payload, outlet_id, created_at, attempts, state, last_error, next_attempt_at, retried_at, kot_printed, offline_order_ref, offline_invoice_ref from order_queue order by seq',
+      )
+      .all() as Record<string, unknown>[];
+    return rows.map((r) => ({
+      id: String(r.id),
+      kind: r.kind === 'phone' ? 'phone' : 'pos',
+      label: String(r.label),
+      payload: JSON.parse(String(r.payload)),
+      outletId: String(r.outlet_id),
+      createdAt: String(r.created_at),
+      attempts: Number(r.attempts) || 0,
+      state: (['waiting', 'sending', 'retrying', 'failed'].includes(String(r.state)) ? r.state : 'waiting') as QueuedOrderRow['state'],
+      lastError: r.last_error == null ? null : String(r.last_error),
+      nextAttemptAt: r.next_attempt_at == null ? null : String(r.next_attempt_at),
+      ...(r.retried_at != null ? { retriedAt: String(r.retried_at) } : {}),
+      ...(Number(r.kot_printed) === 1 ? { kotPrinted: true } : {}),
+      ...(r.offline_order_ref != null ? { offlineOrderRef: String(r.offline_order_ref) } : {}),
+      ...(r.offline_invoice_ref != null ? { offlineInvoiceRef: String(r.offline_invoice_ref) } : {}),
+    }));
+  }
+
+  /** Replaces the queue with `rows` (in this order) in one transaction: all of it is saved, or none. */
+  saveOrderQueue(rows: QueuedOrderRow[]): void {
+    const insert = this.db.prepare(
+      `insert into order_queue (id, seq, kind, label, payload, outlet_id, created_at, attempts, state, last_error, next_attempt_at, retried_at, kot_printed, offline_order_ref, offline_invoice_ref)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    this.db.transaction(() => {
+      this.db.prepare('delete from order_queue').run();
+      rows.forEach((r, i) =>
+        insert.run(
+          r.id, i, r.kind, r.label, JSON.stringify(r.payload ?? null), r.outletId, r.createdAt,
+          r.attempts, r.state, r.lastError, r.nextAttemptAt, r.retriedAt ?? null, r.kotPrinted ? 1 : 0,
+          r.offlineOrderRef ?? null, r.offlineInvoiceRef ?? null,
+        ),
+      );
+    })();
+  }
+
+  // -------------------------------------------------------------------------
   // Snapshots (tier A reference data)
   // -------------------------------------------------------------------------
   /**
@@ -299,6 +388,21 @@ export class LocalStore {
       | undefined;
     if (!row) return null;
     return { key: row.key, hash: row.hash, payload: JSON.parse(row.payload), fetchedAt: row.fetched_at, checkedAt: row.checked_at };
+  }
+
+  /**
+   * Deletes the copies of the given reads ("repo.method") not confirmed since
+   * `olderThan` (the order cache: Orders list pages and searches would
+   * otherwise pile up). Returns how many were deleted.
+   */
+  pruneSnapshots(methods: string[], olderThan: Date): number {
+    if (methods.length === 0) return 0;
+    const del = this.db.prepare("delete from snapshots where (repo || '.' || method) = ? and checked_at < ?");
+    let n = 0;
+    this.db.transaction(() => {
+      for (const m of methods) n += del.run(m, olderThan.toISOString()).changes;
+    })();
+    return n;
   }
 
   deleteSnapshot(key: string): void {

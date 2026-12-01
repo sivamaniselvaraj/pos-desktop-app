@@ -1,4 +1,4 @@
-import type { ApiTable, ManagedTableStatus, TableCard } from '../shared/types';
+import type { ApiTable, ManagedTableStatus, TableCard } from '../../shared/types';
 
 /**
  * phoneTables.ts: the phones' table list (GET /api/tables) built from the
@@ -44,6 +44,10 @@ export function toApiTables(managed: PhoneTableRow[], cards: TableCard[]): ApiTa
   // next guests there; the printed bills are paid on the desktop.
   const runningByTable = new Map<string, TableCard>();
   for (const c of cards) if (c.cardStatus === 'active') runningByTable.set(c.tableId, c);
+  // pendingSince (2026-12-01, docs/ANDROID_API.md): only when the database gives it
+  // (db/migrations/table_pending_since.sql); without it the field is left out, so a
+  // phone keeps its old timing instead of reading null as "everything served".
+  const hasPending = cards.some((c) => c.pendingSince !== undefined);
   // Phones only get active tables: orders go only to those (docs/TABLE_ACTIVE.md).
   return managed.filter((m) => m.isActive).map((m): ApiTable => {
     const c = runningByTable.get(m.tableId);
@@ -66,6 +70,7 @@ export function toApiTables(managed: PhoneTableRow[], cards: TableCard[]): ApiTa
       invoiceNumber: c?.invoiceNumber ?? null,
       total: c?.orderTotalAmount ?? 0,
       since: c?.orderCreatedAt ?? null,
+      ...(hasPending ? { pendingSince: c?.pendingSince ?? null } : {}),
     };
   });
 }

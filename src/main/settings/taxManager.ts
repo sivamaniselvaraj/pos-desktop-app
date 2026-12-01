@@ -1,5 +1,5 @@
-import { db } from './data';
-import type { AddTaxRatePayload, TaxRateRow } from '../shared/types';
+import { db } from '../data';
+import type { AddTaxRatePayload, TaxRateRow } from '../../shared/types';
 
 /**
  * taxManager.ts: the Tax rates screen. Rates are append-only and effective-dated

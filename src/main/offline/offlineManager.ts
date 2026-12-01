@@ -1,9 +1,12 @@
 import type { BrowserWindow } from 'electron';
-import { config } from './config';
-import { db, offline } from './data';
-import { refreshMenuCache } from './menuCache';
-import { IpcChannels } from '../shared/ipc';
-import type { OfflineStatus } from '../shared/offlineTypes';
+import { config } from '../config';
+import { db, offline } from '../data';
+import { refreshMenuCache } from '../menuCache';
+import { listActiveTakeaway } from '../dashboard/dashboardManager';
+import { refreshLastNumbers } from '../sync/offlineNumbers';
+import { ORDER_CACHE_DAYS, ORDER_CACHE_METHODS } from '../data/offline/offlineFacade';
+import { IpcChannels } from '../../shared/ipc';
+import type { OfflineStatus } from '../../shared/offlineTypes';
 
 /**
  * offlineManager.ts
@@ -59,6 +62,16 @@ export async function isDatabaseConnected(): Promise<boolean> {
   return state !== 'offline';
 }
 
+/** Drops order copies older than ORDER_CACHE_DAYS (Orders list pages and searches pile up otherwise). Never throws. */
+function pruneOrderCache(): void {
+  try {
+    const n = offline.getStore()?.pruneSnapshots(ORDER_CACHE_METHODS, new Date(Date.now() - ORDER_CACHE_DAYS * 86_400_000)) ?? 0;
+    if (n > 0) console.log(`[offline] removed ${n} old order cop${n === 1 ? 'y' : 'ies'} from the local database`);
+  } catch (err) {
+    console.error('[offline] could not prune the order cache:', err instanceof Error ? err.message : err);
+  }
+}
+
 /**
  * Reads the outlet's reference data once through `db.*` so the local copy
  * is up to date. Shares a refresh already running. Never throws.
@@ -91,8 +104,14 @@ export function refreshLocalCopy(): Promise<void> {
         db.orderAdmin.getDiscountSettings(),
         db.orderAdmin.getDiscountOptions(),
         //db.remoteOrders.getKotSettings(),
+        // Order cache (docs/ORDER_QUEUE.md): the Dashboard tiles and the Takeaway tab, so they
+        // still show the last known orders after the connection drops.
+        db.tables.listCards(),
+        listActiveTakeaway(),
       );
     }
+    pruneOrderCache();
+    if (userId) reads.push(refreshLastNumbers()); // for temporary numbers while offline (docs/ORDER_QUEUE.md)
     const results = await Promise.allSettled(reads);
     const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
     lastRefreshError = failed.length

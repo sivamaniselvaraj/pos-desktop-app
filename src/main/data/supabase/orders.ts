@@ -15,7 +15,7 @@ function mapItem(row: Record<string, unknown>): OrderItem {
   const menuItemRaw = row.menu_item ? (row.menu_item as Record<string, unknown>) : null;
   return {
     id: String(row.id ?? row.item_id ?? ''),
-    menuItemId: row.menu_item_id != null ? String(row.menu_item_id) : undefined,
+    menuItemId: row.menu_item_id != null ? String(row.menu_item_id) : '',
     name: menuItemRaw ? String(mapMenuItem(menuItemRaw).name) : 'Item',
     quantity: Number(row.quantity ?? row.qty ?? 1),
     unitPrice: Number(row.price ?? row.unit_price ?? 0),

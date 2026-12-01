@@ -1,5 +1,5 @@
-import type { RemoteOrderRequest } from '../shared/types';
-import { DINE_IN_ORDER_TYPE } from '../shared/types';
+import type { RemoteOrderRequest } from '../../shared/types';
+import { DINE_IN_ORDER_TYPE } from '../../shared/types';
 
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

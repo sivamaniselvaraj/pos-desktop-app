@@ -1,7 +1,7 @@
-import { db } from './data';
-import { orderManager } from './orderManager';
-import { printQueue } from './printQueueManager';
-import { PRINT_KOT_ONLY, type KotBoard, type KotWorkflow, type UnprintedKot } from '../shared/types';
+import { db } from '../data';
+import { orderManager } from '../orderManager';
+import { printQueue } from '../printQueueManager';
+import { PRINT_KOT_ONLY, type KotBoard, type KotWorkflow, type UnprintedKot } from '../../shared/types';
 
 /**
  * kotManager.ts: the KDS board (was the KOT board) and its workflow settings. Who may view / move /

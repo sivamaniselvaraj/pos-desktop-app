@@ -381,7 +381,7 @@ export function UserManagement() {
       )}
 
       {form && (
-        <div className={styles.modalOverlay} onClick={closeForm}>
+        <div className={shared.formOverlay} onClick={closeForm}>
           <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
             <h3>{form.userId ? 'Edit User' : 'Add User'}</h3>
 

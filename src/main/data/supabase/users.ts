@@ -101,7 +101,6 @@ export const users: UserRepository = {
       password: payload.password,
       email_confirm: true,
     });
-    console.log("admin createUser", created, createError)
     if (createError) throw new Error(createError.message);
 
     const newUserId = created.user?.id;
@@ -118,7 +117,8 @@ export const users: UserRepository = {
       outlet_id: payload.outletId,
       org_id: orgId,
       //is_active: true,
-    }).eq('user_id', newUserId)
+      })
+      .eq('user_id', newUserId)
     .select('user_id');
    if (profileError || !updated || updated.length === 0) {
       // Best-effort cleanup: don't leave a login with no profile behind.
@@ -146,5 +146,28 @@ export const users: UserRepository = {
       p_is_active: isActive,
     });
     if (error) throw new Error(error.message);
+  },
+
+  async listEditorPins() {
+    const { data, error } = await getAuthedClient().rpc('list_editor_pins');
+    if (error) {
+      // Database without db/migrations/approval_pin.sql: no PINs yet.
+      if (/list_editor_pins|could not find the function/i.test(error.message)) return [];
+      throw new Error(error.message);
+    }
+    return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+      userId: String(r.user_id ?? ''),
+      setAt: String(r.set_at ?? ''),
+    }));
+  },
+
+  async setEditorPin(userId, pin) {
+    const { error } = await getAuthedClient().rpc('set_editor_pin', { p_user_id: userId, p_pin: pin });
+    if (error) {
+      if (/set_editor_pin|could not find the function/i.test(error.message)) {
+        throw new Error('Approval PIN is not set up in the database yet (run db/migrations/approval_pin.sql).');
+      }
+      throw new Error(error.message);
+    }
   },
 };

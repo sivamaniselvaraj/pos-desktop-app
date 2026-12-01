@@ -1,7 +1,7 @@
-import { PRINT_KOT_ONLY } from '../shared/types';
-import { db } from './data';
-import { orderManager } from './orderManager';
-import { printQueue } from './printQueueManager';
+import { PRINT_KOT_ONLY } from '../../shared/types';
+import { db } from '../data';
+import { orderManager } from '../orderManager';
+import { printQueue } from '../printQueueManager';
 
 /**
  * kotReconciliation.ts
@@ -48,7 +48,6 @@ export async function reconcilePendingKots(): Promise<void> {
       console.error('[kotReconciliation] Discovery query failed:', err instanceof Error ? err.message : err);
       return;
     }
-    
     if (rows.length === 0) return; // the common case — nothing to log every 30s
 
     console.log(
@@ -57,7 +56,6 @@ export async function reconcilePendingKots(): Promise<void> {
 
     for (const row of rows) {
       try {
-        console.log(`[kotReconciliation] logic pending`);
         // Same queue as every other print entry point — never a direct call.
         const result = await printQueue.enqueue(() =>
           orderManager.handleIncoming(row.orderId, PRINT_KOT_ONLY),

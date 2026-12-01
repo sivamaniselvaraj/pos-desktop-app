@@ -1,7 +1,8 @@
-import { db } from './data';
-import { invalidateAccessForPhones } from './accessManager';
+import { db } from '../data';
+import { invalidateAccessForPhones } from '../settings/accessManager';
 import type {
   ManagedUser,
+  EditorPinStatus,
   OutletOption,
   CreateUserPayload,
   UpdateUserPayload,
@@ -10,7 +11,7 @@ import type {
   GroupMembership,
   SaveGroupPayload,
   UserAccessEntry,
-} from '../shared/types';
+} from '../../shared/types';
 
 /**
  * userAdmin.ts
@@ -58,6 +59,14 @@ export function updateUser(payload: UpdateUserPayload): Promise<void> {
 }
 
 /** Soft delete (false) / reactivate (true). Never removes the row or the login. */
+/** Approval PINs (docs/APPROVAL_PIN.md): which editors have one, and set or clear one. */
+export const listEditorPins = (): Promise<EditorPinStatus[]> => db.users.listEditorPins();
+export function setEditorPin(userId: string, pin: string | null): Promise<void> {
+  const clean = pin == null ? null : String(pin).trim();
+  if (clean !== null && !/^[0-9]{4,6}$/.test(clean)) return Promise.reject(new Error('The PIN must be 4 to 6 digits.'));
+  return db.users.setEditorPin(String(userId), clean);
+}
+
 export function setUserActive(userId: string, isActive: boolean): Promise<void> {
   return accessChanged(db.users.setActive(userId, isActive));
 }

@@ -1,4 +1,4 @@
-import { config, saveConfig } from './config';
+import { config, saveConfig } from '../config';
 
 /**
  * Settings Manager - Multi-Printer Configuration

@@ -1,0 +1,412 @@
+/**
+ * orderQueue.ts
+ * ---------------------------------------------------------------------------
+ * The order queue (docs/ORDER_QUEUE.md): every new order, from New order on
+ * this computer and from the waiters' phones, is saved in the encrypted local
+ * database (order-queue.json where it is not available) first and then sent to the database one at a time, oldest first,
+ * by the rules in orderQueueCore.ts. Each request carries a request id that
+ * the database keeps with the order, so a retry never makes a second order.
+ *
+ * The managers register how to send their kind of request
+ * (registerOrderRunner): orderEntryManager for 'pos', remoteOrderManager for
+ * 'phone'. This file only stores, orders, retries and tells the screen.
+ * ---------------------------------------------------------------------------
+ */
+import { app, type BrowserWindow } from 'electron';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'fs';
+import { join } from 'path';
+import { offline } from '../data';
+import { getCachedMenuItems } from '../menuCache';
+import { allocateOfflineRefs } from './offlineNumbers';
+import { printQueue } from '../printQueueManager';
+import { printKot } from '../printerManager';
+import { DINE_IN_ORDER_TYPE, PICK_UP_ORDER_TYPE, type FoodOrder, type OrderItem } from '../../shared/types';
+import { IpcChannels } from '../../shared/ipc';
+import type { OrderQueueEvent, OrderQueueStatus, OrderSyncEntry, OrderSyncLog, OrderSyncNowResult } from '../../shared/orderQueueTypes';
+import { refreshLocalCopy } from '../offline/offlineManager';
+import { addSyncEntry, parseSyncLog, syncLogView } from './orderSyncLogCore';
+import {
+  classifyOrderError,
+  OrderQueue,
+  queueRef,
+  type QueueInput,
+  type QueueJob,
+  type QueueJobKind,
+  type QueueStore,
+} from './orderQueueCore';
+import { getPrinterFor } from '../settings/settingsManager';
+
+const FILE_NAME = 'order-queue.json';
+
+/** A runner's answer; `event` is what the screen shows if it finished after the screen stopped waiting. */
+export interface QueueRunResult {
+  value: unknown;
+  event: Omit<OrderQueueEvent, 'id' | 'kind' | 'label' | 'outcome'>;
+}
+
+type Runner = (job: QueueJob<unknown>) => Promise<QueueRunResult>;
+/** Builds the KOT of a queued request from what is saved with it (menu names from the menu cache). */
+type KotBuilder = (job: QueueJob<unknown>) => FoodOrder;
+/** The order type and table of a queued request (for its temporary numbers). */
+type JobInfo = (job: QueueJob<unknown>) => { orderType: 'dine_in' | 'pickup' | 'takeaway'; tableId: string | null };
+const runners = new Map<QueueJobKind, Runner>();
+const kotBuilders = new Map<QueueJobKind, KotBuilder>();
+const jobInfos = new Map<QueueJobKind, JobInfo>();
+
+/** A refusal that must not be retried, whatever its words say. */
+export class FinalOrderError extends Error {
+  readonly final = true;
+}
+
+export function registerOrderRunner(kind: QueueJobKind, run: Runner, kot?: KotBuilder, info?: JobInfo): void {
+  runners.set(kind, run);
+  if (kot) kotBuilders.set(kind, kot);
+  if (info) jobInfos.set(kind, info);
+}
+
+/** Temporary numbers for a queued request (offlineNumbers.ts): the next "off-" numbers, or its table's bill. */
+function refsFor(job: QueueJob<unknown>) {
+  const info = jobInfos.get(job.kind)?.(job) ?? { orderType: PICK_UP_ORDER_TYPE, tableId: null };
+  const waiting = getQueue()
+    .list()
+    .filter((j) => j.id !== job.id && j.offlineInvoiceRef)
+    .map((j) => {
+      const ji = jobInfos.get(j.kind)?.(j);
+      return { tableId: ji?.tableId ?? null, orderType: ji?.orderType ?? PICK_UP_ORDER_TYPE, offlineInvoiceRef: j.offlineInvoiceRef ?? null };
+    });
+  return allocateOfflineRefs({ ...info, waiting });
+}
+
+let filePath: string | null = null;
+function getFilePath(): string {
+  if (!filePath) {
+    const dir = app.isPackaged ? app.getPath('userData') : app.getAppPath();
+    filePath = join(dir, FILE_NAME);
+  }
+  return filePath;
+}
+
+/** The JSON file: used only where the local database is not available (the 32-bit build, or it failed to open). */
+function loadJson(): QueueJob<unknown>[] {
+  const p = getFilePath();
+  if (!existsSync(p)) return [];
+  const parsed = JSON.parse(readFileSync(p, 'utf8')) as { version?: number; jobs?: QueueJob<unknown>[] };
+  return Array.isArray(parsed.jobs) ? parsed.jobs.filter((j) => j && typeof j.id === 'string') : [];
+}
+
+function saveJson(jobs: QueueJob<unknown>[]): void {
+  const p = getFilePath();
+  const tmp = `${p}.tmp`;
+  writeFileSync(tmp, JSON.stringify({ version: 1, jobs }, null, 1), 'utf8');
+  renameSync(tmp, p); // atomic: a power cut leaves the old file or the new one
+}
+
+/**
+ * Where the queue is kept: the encrypted local database (local-store.db,
+ * table order_queue, one transaction per change, synchronous=FULL), or
+ * order-queue.json when that database is not available. Requests found in
+ * the JSON file (an older version, or a time the database could not be
+ * written) are moved into the database on start and the file is renamed
+ * order-queue.json.imported-<time>, never deleted.
+ */
+const queueStore: QueueStore<unknown> = {
+  load() {
+    const local = offline.getStore();
+    if (!local) {
+      queueWhere = 'file';
+      return loadJson();
+    }
+    const rows = local.loadOrderQueue() as QueueJob<unknown>[];
+    let fromFile: QueueJob<unknown>[] = [];
+    try {
+      fromFile = loadJson();
+    } catch (err) {
+      console.error('[orderQueue] could not read order-queue.json:', err instanceof Error ? err.message : err);
+    }
+    const missing = fromFile.filter((j) => !rows.some((r) => r.id === j.id));
+    const all = [...rows, ...missing].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+    if (fromFile.length > 0) {
+      local.saveOrderQueue(all);
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      renameSync(getFilePath(), `${getFilePath()}.imported-${stamp}`);
+      console.log(`[orderQueue] moved ${missing.length} order request(s) from order-queue.json into the local database`);
+    }
+    queueWhere = 'local-db';
+    return all;
+  },
+  save(jobs) {
+    const local = offline.getStore();
+    if (local) {
+      try {
+        local.saveOrderQueue(jobs);
+        queueWhere = 'local-db';
+        return;
+      } catch (err) {
+        // Never lose a request: write the file instead; the next start moves it back in.
+        console.error('[orderQueue] could not write the local database, using order-queue.json:', err instanceof Error ? err.message : err);
+      }
+    }
+    queueWhere = 'file';
+    saveJson(jobs);
+  },
+};
+
+/** Where the queue was last read or written, for the log. */
+let queueWhere: 'local-db' | 'file' = 'file';
+
+let getWindow: () => BrowserWindow | null = () => null;
+let queue: OrderQueue<unknown, QueueRunResult> | null = null;
+let offMonitor: (() => void) | null = null;
+
+function send(channel: string, payload: unknown): void {
+  const win = getWindow();
+  if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+}
+
+function getQueue(): OrderQueue<unknown, QueueRunResult> {
+  if (!queue) {
+    queue = new OrderQueue<unknown, QueueRunResult>({
+      store: queueStore,
+      run: async (job) => {
+        const runner = runners.get(job.kind);
+        if (!runner) throw new FinalOrderError(`No sender for ${job.kind} orders.`);
+        return runner(job);
+      },
+      classify: (err) =>
+        err && typeof err === 'object' && (err as { final?: boolean }).final === true ? 'fail' : classifyOrderError(err),
+      onChange: (status) => send(IpcChannels.ORDER_QUEUE_STATUS, status),
+      onDone: (job, result, waited) => {
+        recordSync(job, 'placed', result.event, null);
+        if (!waited) {
+          send(IpcChannels.ORDER_QUEUE_EVENT, {
+            id: job.id, kind: job.kind, label: job.label, outcome: 'placed', ...result.event,
+          } satisfies OrderQueueEvent);
+        }
+      },
+      onFailed: (job, message, waited) => {
+        recordSync(job, 'failed', {}, message);
+        if (!waited) {
+          send(IpcChannels.ORDER_QUEUE_EVENT, {
+            id: job.id, kind: job.kind, label: job.label, outcome: 'failed', error: message,
+          } satisfies OrderQueueEvent);
+        }
+      },
+      log: (m) => console.log(m),
+    });
+  }
+  return queue;
+}
+
+/** Call once at start-up, after the window exists. Sends what an earlier run left in the queue. */
+export function startOrderQueue(windowGetter: () => BrowserWindow | null): void {
+  getWindow = windowGetter;
+  const q = getQueue();
+  console.log(`[orderQueue] kept in ${queueWhere === 'local-db' ? 'the local database' : 'order-queue.json'}`);
+  if (q.size > 0) console.log(`[orderQueue] ${q.size} order request(s) left from the last run; sending them.`);
+  q.start();
+  // The connection came back: try at once instead of waiting out the back-off.
+  offMonitor?.();
+  offMonitor = offline.monitor.onChange((snap) => {
+    if (snap.state === 'online') q.kick();
+  });
+}
+
+export function stopOrderQueue(): void {
+  offMonitor?.();
+  offMonitor = null;
+  queue?.stop();
+}
+
+/** What a sender knows of a queued order, to print its KOT. */
+export interface QueuedKotInput {
+  orderType: 'dine_in' | 'pickup' | 'takeaway';
+  tableNumber?: string;
+  tableFloor?: string;
+  items: { menuItemId: string; quantity: number; note?: string | null }[];
+  notes: string | null;
+  customerName: string | null;
+  placedBy?: string;
+}
+
+/** A FoodOrder for printKot from a queued request: no order number yet, so it carries its queue reference. */
+export function queuedKotOrder(job: QueueJob<unknown>, k: QueuedKotInput): FoodOrder {
+  const names = new Map<string, string>();
+  for (const it of getCachedMenuItems().items) names.set(String(it.id), String(it.name ?? ''));
+  return {
+    id: job.id,
+    orderNumber: 0,
+    offlineRef: job.offlineOrderRef ?? queueRef(job.id),
+    customerName: k.customerName ?? '',
+    items: k.items.map((i, n) => ({
+      id: `${job.id}-${n}`,
+      menuItemId: i.menuItemId,
+      name: names.get(i.menuItemId) || 'Item (menu not loaded)',
+      quantity: i.quantity,
+      unitPrice: 0,
+      ...(i.note ? { notes: i.note } : {}),
+    })),
+    subtotal: 0,
+    tax: 0,
+    total: 0,
+    orderType: k.orderType,
+    ...(k.notes ? { specialNotes: k.notes } : {}),
+    createdAt: job.createdAt,
+    ...(k.tableNumber ? { tableNumber: k.tableNumber } : {}),
+    // The floor picks the floor's printers; null = the printers without a floor (no database lookup offline).
+    tableFloor: k.tableFloor ?? null,
+    ...(k.placedBy ? { placedBy: k.placedBy } : {}),
+  };
+}
+
+/** How long to wait when the health check already says the database cannot be reached. */
+const OFFLINE_WAIT_MS = 1500;
+
+/**
+ * Saves the request and waits up to `ms` (1.5 s when offline) for the
+ * database's answer (see OrderQueue.submitAndWait). When it is not placed in
+ * that time, its KOT is printed here at once (printQueuedKot), so the kitchen
+ * starts while the order waits.
+ */
+export async function submitOrder<P>(input: QueueInput<P>, ms: number) {
+  const wait = offline.monitor.isOffline() ? Math.min(ms, OFFLINE_WAIT_MS) : ms;
+  const r = await getQueue().submitAndWait(input as QueueInput<unknown>, wait);
+  if (!r.done && !r.job.kotPrinted) {
+    void printQueuedKot(r.job.id).then((res) => {
+      if (!res.ok) console.warn(`[orderQueue] KOT for queued order ${r.job.ref} not printed: ${res.message}`);
+    });
+  }
+  return r;
+}
+
+/**
+ * Prints the KOT of an order still waiting in the queue (docs/ORDER_QUEUE.md):
+ * marked first (claimLocalKot, saved with the request), then printed through
+ * the print queue like every print. The order is later saved with its lines
+ * already printed, so the normal KOT never repeats it. A failed print takes
+ * the mark back, so the KOT prints the normal way once the order is placed.
+ */
+export async function printQueuedKot(id: string): Promise<{ ok: boolean; message: string }> {
+  const q = getQueue();
+  // A send in flight did not carry the mark: wait for it (it may place the order, then nothing to do here).
+  let claim = q.claimLocalKot(id, refsFor);
+  for (let i = 0; claim === 'busy' && i < 70; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    claim = q.claimLocalKot(id, refsFor);
+  }
+  if (claim === 'gone') return { ok: true, message: 'The order is placed; its KOT prints the normal way.' };
+  if (claim === 'done') return { ok: true, message: 'The KOT was already printed.' };
+  if (claim === 'busy') return { ok: false, message: 'The order is still being sent. Try again in a moment.' };
+  const job = q.get(id);
+  const build = job ? kotBuilders.get(job.kind) : undefined;
+  if (!job || !build) {
+    q.releaseLocalKot(id);
+    return { ok: false, message: 'This order cannot print a KOT here.' };
+  }
+  try {
+    const order = build(job);
+    const targetRole = order.orderType === DINE_IN_ORDER_TYPE ? 'waiter' : 'kitchen';
+    const targetPrinter = getPrinterFor(targetRole);
+    if (!targetPrinter) {
+          const roleLabel = targetRole === 'waiter' ? 'Waiter' : 'Kitchen';
+          const msg = `No ${roleLabel.toLowerCase()} printer configured. Add a "${roleLabel}" printer in Settings to print KOTs.`;
+
+          return { ok: false, message: msg };
+        }
+    const outcome = await printQueue.enqueue(() => printKot(order, targetPrinter));
+    const partial = '';//describePartial(outcome);
+    console.log(`[orderQueue] offline KOT ${order.offlineRef} printed${partial ? ` (${partial})` : ''}`);
+    send(IpcChannels.ORDER_QUEUE_STATUS, q.status());
+    return { ok: true, message: partial ?? 'KOT printed.' };
+  } catch (err) {
+    q.releaseLocalKot(id);
+    const message = err instanceof Error ? err.message : String(err);
+    return { ok: false, message };
+  }
+}
+
+export function getOrderQueueStatus(): OrderQueueStatus {
+  return getQueue().status();
+}
+
+/**
+ * Sync now (Order sync page): checks the connection at once, puts every
+ * waiting, retrying and failed order back in line (oldest first, one at a
+ * time as always), then reads this computer's copy again (menu, settings,
+ * tables, order cache, last order numbers). Offline, the orders still wait
+ * and are sent as soon as the connection is back.
+ */
+export async function syncOrdersNow(): Promise<OrderSyncNowResult> {
+  let online = false;
+  try {
+    online = await offline.monitor.checkNow();
+  } catch {
+    online = false;
+  }
+  const sent = getQueue().retryAll();
+  send(IpcChannels.ORDER_QUEUE_STATUS, getQueue().status());
+  if (!online) {
+    return {
+      online, sent, refreshed: false,
+      message: sent > 0
+        ? `The database cannot be reached. ${sent} order${sent === 1 ? '' : 's'} will be sent as soon as the connection is back.`
+        : 'The database cannot be reached. Nothing is waiting to be sent.',
+    };
+  }
+  await refreshLocalCopy();
+  const what = sent > 0 ? `Sending ${sent} order${sent === 1 ? '' : 's'}` : 'No orders waiting';
+  return { online, sent, refreshed: true, message: `${what}; menu, tables, orders and numbers updated.` };
+}
+
+export function retryQueuedOrder(id: string): boolean {
+  return getQueue().retry(id);
+}
+
+const SYNC_LOG_KEY = 'order_sync_log';
+/** In memory when the local database is not available (lost on restart). */
+let syncLogMemory: OrderSyncEntry[] = [];
+
+function readSyncLog(): OrderSyncEntry[] {
+  const local = offline.getStore();
+  if (!local) return syncLogMemory;
+  try {
+    return parseSyncLog(local.getMeta(SYNC_LOG_KEY));
+  } catch {
+    return syncLogMemory;
+  }
+}
+
+/**
+ * Order sync history (docs/ORDER_QUEUE.md): every request that left the
+ * queue, placed or not, for the Order sync page. Kept in the local database
+ * meta table for 2 days; never sent anywhere.
+ */
+function recordSync(job: QueueJob<unknown>, outcome: 'placed' | 'failed', ev: QueueRunResult['event'], error: string | null): void {
+  const entry: OrderSyncEntry = {
+    id: job.id,
+    kind: job.kind,
+    label: job.label,
+    outcome,
+    entryMode: job.offlineOrderRef ? 'offline' : 'online',
+    createdAt: job.createdAt,
+    finishedAt: new Date().toISOString(),
+    attempts: job.attempts,
+    orderNumber: ev.orderNumber ?? null,
+    invoiceNumber: ev.invoiceNumber ?? null,
+    offlineOrderRef: job.offlineOrderRef ?? null,
+    offlineInvoiceRef: job.offlineInvoiceRef ?? null,
+    kotPrinted: job.kotPrinted === true,
+    error,
+  };
+  const list = addSyncEntry(readSyncLog(), entry);
+  syncLogMemory = list;
+  try {
+    offline.getStore()?.setMeta(SYNC_LOG_KEY, JSON.stringify(list));
+  } catch (err) {
+    console.error('[orderQueue] could not save the order sync history:', err instanceof Error ? err.message : err);
+  }
+  send(IpcChannels.ORDER_SYNC_LOG, syncLogView(list));
+}
+
+export function getOrderSyncLog(): OrderSyncLog {
+  return syncLogView(readSyncLog());
+}

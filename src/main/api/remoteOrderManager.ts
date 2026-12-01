@@ -1,14 +1,18 @@
-import { db, offline } from './data';
+import { db, offline } from '../data';
 import { createSwrCache } from './swrCache';
-import { config } from './config';
-import { getMyAccess } from './accessManager';
-import { orderManager } from './orderManager';
-import { printQueue } from './printQueueManager';
-import { listManagedTables, saveManagedTable } from './tablesManager';
-import { tablesFromCards, toApiTables } from './phoneTables';
-import { ApiMyOrder, DINE_IN_ORDER_TYPE, PICK_UP_ORDER_TYPE, PRINT_KOT_ONLY, type ApiTable, type PhoneKotSettings, type RemoteOrderRequest, type RemoteOrderResult } from '../shared/types';
+import { config } from '../config';
+import { getMyAccess } from '../settings/accessManager';
+import { orderManager } from '../orderManager';
+import { printQueue } from '../printQueueManager';
+import { listManagedTables, saveManagedTable } from '../tables/tablesManager';
+import { tablesFromCards, toApiTables } from '../tables/phoneTables';
+import { ApiMyOrder, DINE_IN_ORDER_TYPE, PICK_UP_ORDER_TYPE, PRINT_KOT_ONLY, type ApiTable, type PhoneKotSettings, type RemoteOrderRequest, type RemoteOrderResult } from '../../shared/types';
 import { BadRemoteOrder, NewTableRequest } from './remoteOrderValidation';
-import { alertNewPhoneOrder } from './desktopAlerts';
+import { alertNewPhoneOrder } from '../alerts/desktopAlerts';
+import { FinalOrderError, queuedKotOrder, registerOrderRunner, submitOrder, type QueueRunResult } from '../sync/orderQueue';
+import type { FoodOrder } from '../../shared/types';
+import { noteLastNumbers, noteTableCards } from '../sync/offlineNumbers';
+import type { QueueJob } from '../sync/orderQueueCore';
 
 export { BadRemoteOrder, validateNewTable, validateRemoteOrder } from './remoteOrderValidation';
 
@@ -29,11 +33,17 @@ let billsCarryTableFields: boolean | null = null; // learnt from the first read
 
 /** Table id -> number from the last tables read, so a new-order alert can name the table without a database call. */
 const tableNumbers = new Map<string, string>();
+/** Table id -> floor from the same read, for a KOT printed while a phone order waits in the order queue. */
+const tableFloors = new Map<string, string>();
 
 async function loadTables(): Promise<ApiTable[]> {
   const tables = await readTables();
   tableNumbers.clear();
-  for (const t of tables) tableNumbers.set(t.tableId, t.tableNumber);
+  tableFloors.clear();
+  for (const t of tables) {
+    tableNumbers.set(t.tableId, t.tableNumber);
+    if (t.floor) tableFloors.set(t.tableId, t.floor);
+  }
   return tables;
 }
 
@@ -41,6 +51,7 @@ async function readTables(): Promise<ApiTable[]> {
   // Older database already seen: both reads side by side, as before.
   const managedEarly = billsCarryTableFields === false ? listManagedTables() : null;
   const cards = await db.tables.listCards();
+  noteTableCards(cards); // running bills and the newest invoice, for temporary numbers offline
   if (cards.length > 0) billsCarryTableFields = cards[0].managedStatus !== undefined;
   if (billsCarryTableFields) return tablesFromCards(cards);
   const managed = await (managedEarly ?? listManagedTables());
@@ -127,32 +138,83 @@ export async function getPhoneConfig(): Promise<{ currencyCode: string; locale: 
   };
 }
 
+/** What is saved in the queue for one phone order (docs/ORDER_QUEUE.md). */
+interface PhoneOrderJob {
+  req: RemoteOrderRequest;
+  userId: string;
+  deviceName: string;
+  deviceId: string;
+}
+
 /**
- * Places the order as the phone's user, then prints the kitchen ticket in the
- * background. The order is saved before the reply; if the printer is busy or
- * off, the ticket is retried by the KOT reconciliation job and shows on the
- * desktop, so the phone does not wait for the printer.
+ * How long a phone's POST /api/orders waits for the database before the reply says it is queued
+ * (503, code ORDER_QUEUED). Under the 10 s read time-out phone HTTP clients often use.
+ */
+export const PHONE_WAIT_MS = 8_000;
+
+/**
+ * Saves the phone's order in the order queue, which sends it with the phone's
+ * own clientRequestId (so a resend from the phone never makes a second order),
+ * then waits up to PHONE_WAIT_MS. `queued` means it is saved on the desktop
+ * and still being sent; the phone may resend the same request to ask again.
  */
 export async function placeRemoteOrder(
   req: RemoteOrderRequest,
   userId: string,
   deviceName: string,
   deviceId: string,
-): Promise<RemoteOrderResult> {
+): Promise<RemoteOrderResult | { queued: true; clientRequestId: string; attempts: number; lastError: string | null }> {
   if (!userId) throw new BadRemoteOrder('This device is not tied to a user. Pair it again.');
-  const result = await db.remoteOrders.placeOrderAs({
-    waiterId: userId,
-    orderType: req.orderType === DINE_IN_ORDER_TYPE ? DINE_IN_ORDER_TYPE : PICK_UP_ORDER_TYPE,
-    tableId: req.orderType === DINE_IN_ORDER_TYPE ? (req.tableId ?? null) : null,
+  if (!config.outletId) throw new Error('OUTLET_ID is not configured for this machine.');
+  const count = req.items.reduce((n, i) => n + (Number(i.quantity) || 0), 0);
+  const where =
+    req.orderType === DINE_IN_ORDER_TYPE && req.tableId ? `Table ${tableNumbers.get(req.tableId) ?? '?'}` : 'Takeaway';
+  const r = await submitOrder<PhoneOrderJob>(
+    {
+      id: req.clientRequestId,
+      kind: 'phone',
+      label: `${where} · ${count} item${count === 1 ? '' : 's'} · ${deviceName || 'phone'}`,
+      payload: { req, userId, deviceName, deviceId },
     outletId: config.outletId,
+    },
+    PHONE_WAIT_MS,
+  );
+  if (r.done) return r.result.value as RemoteOrderResult;
+  return { queued: true, clientRequestId: req.clientRequestId, attempts: r.job.attempts, lastError: r.job.lastError };
+}
+
+/**
+ * Sends one queued phone order as the phone's user, then prints the kitchen
+ * ticket in the background. If the printer is busy or off, the ticket is
+ * retried by the KOT reconciliation job and shows on the desktop, so the
+ * phone does not wait for the printer.
+ */
+async function sendRemoteOrder(job: QueueJob<unknown>): Promise<QueueRunResult> {
+  const { req, userId, deviceName, deviceId } = job.payload as PhoneOrderJob;
+  if (!config.outletId || job.outletId !== config.outletId) {
+    throw new FinalOrderError('This order was saved for another outlet setup on this computer. Dismiss it.');
+  }
+  const orderType = req.orderType === DINE_IN_ORDER_TYPE ? DINE_IN_ORDER_TYPE : PICK_UP_ORDER_TYPE;
+  const tableId = req.orderType === DINE_IN_ORDER_TYPE ? (req.tableId ?? null) : null;
+  // The same idempotent function as New order, for this phone's waiter (docs/ORDER_QUEUE.md).
+  const placed = await db.orderEntry.placeOrderOnce({
+    outletId: config.outletId,
+    orderType,
+    tableId,
     items: req.items,
-    customerName: req.customerName,
-    customerPhone: req.customerPhone,
-    notes: req.notes,
+    clientRequestId: req.clientRequestId,
+    customerName: req.customerName ?? null,
+    customerPhone: req.customerPhone ?? null,
+    notes: req.notes ?? null,
+    waiterId: userId,
     deviceName,
     deviceId,
-    clientRequestId: req.clientRequestId,
+    kotPrinted: job.kotPrinted === true,
+    offlineOrderRef: job.offlineOrderRef,
+    offlineInvoiceRef: job.offlineInvoiceRef,
   });
+  noteLastNumbers(placed);
+  const result = { orderId: placed.orderId, orderNumber: placed.orderNumber ?? 0, duplicate: placed.duplicate };
   invalidateTablesForPhones(); // the table just changed
 
   if (!result.duplicate) {
@@ -176,5 +238,35 @@ export async function placeRemoteOrder(
       })
       .catch((err) => console.error('[remote] KOT print failed:', err instanceof Error ? err.message : err));
   }
-  return result;
+  return {
+    value: result,
+    event: {
+      orderId: result.orderId,
+      orderNumber: result.orderNumber,
+      kotPrinted: job.kotPrinted === true,
+      offlineOrderRef: job.offlineOrderRef,
+      offlineInvoiceRef: job.offlineInvoiceRef,
+    },
+  };
 }
+
+/** The KOT of a phone order still in the queue (docs/ORDER_QUEUE.md): table from the last tables read, names from the menu cache. */
+function phoneKot(job: QueueJob<unknown>): FoodOrder {
+  const { req, deviceName } = job.payload as PhoneOrderJob;
+  const dineIn = req.orderType === DINE_IN_ORDER_TYPE;
+  return queuedKotOrder(job, {
+    orderType: dineIn ? DINE_IN_ORDER_TYPE : PICK_UP_ORDER_TYPE,
+    tableNumber: dineIn && req.tableId ? tableNumbers.get(req.tableId) : undefined,
+    tableFloor: dineIn && req.tableId ? tableFloors.get(req.tableId) : undefined,
+    items: req.items,
+    notes: req.notes ?? null,
+    customerName: req.customerName ?? null,
+    placedBy: deviceName || undefined,
+  });
+}
+
+registerOrderRunner('phone', sendRemoteOrder, phoneKot, (job) => {
+  const { req } = job.payload as PhoneOrderJob;
+  const dineIn = req.orderType === DINE_IN_ORDER_TYPE;
+  return { orderType: dineIn ? DINE_IN_ORDER_TYPE : PICK_UP_ORDER_TYPE, tableId: dineIn ? (req.tableId ?? null) : null };
+});

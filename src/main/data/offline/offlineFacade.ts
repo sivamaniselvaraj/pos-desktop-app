@@ -45,11 +45,6 @@ export const MIRRORED: Record<string, Record<string, MirrorRule>> = {
   orders: {
     fetchOutletById: { scope: 'shared' },
   },
-  orderAdmin: {
-    listKotSetup: { scope: 'user' },
-    getDiscountSettings: { scope: 'user' },
-    getDiscountOptions: { scope: 'user' },
-  },
   orderEntry: {
     getTaxRates: { scope: 'user' },
   },
@@ -64,12 +59,41 @@ export const MIRRORED: Record<string, Record<string, MirrorRule>> = {
   },
   tables: {
     listTableNumbers: { scope: 'shared' },
+    // Order cache (2026-11-30, docs/ORDER_QUEUE.md): the Dashboard's table tiles and the Tables
+    // page, answered from the last copy while offline. Per user: they need orders permissions.
+    listCards: { scope: 'user' },
+    listManaged: { scope: 'user' },
+  },
+  // Order cache: the Orders list, the Takeaway tab (listOrders + listOrderCustomers) and the order
+  // detail modal. Read-only offline; copies older than ORDER_CACHE_DAYS are pruned.
+  orderAdmin: {
+    listKotSetup: { scope: 'user' },
+    getDiscountSettings: { scope: 'user' },
+    getDiscountOptions: { scope: 'user' },
+    listOrders: { scope: 'user' },
+    listOrderCustomers: { scope: 'user' },
+    listInvoiceOrders: { scope: 'user' },
+    listItemsForOrders: { scope: 'user' },
+    getOrderDiscounts: { scope: 'user' },
   },
   menu: {
     fetchMenu: { scope: 'shared' },
     listCategories: { scope: 'user' },
   },
 };
+
+/** Order data in the copy (repo.method of the order cache): pruned after ORDER_CACHE_DAYS. */
+export const ORDER_CACHE_METHODS = [
+  'tables.listCards',
+  'tables.listManaged',
+  'orderAdmin.listOrders',
+  'orderAdmin.listOrderCustomers',
+  'orderAdmin.listInvoiceOrders',
+  'orderAdmin.listItemsForOrders',
+  'orderAdmin.getOrderDiscounts',
+];
+/** Order copies not confirmed for this long are deleted (docs/OFFLINE_MODE.md decision 7: about 2 days). */
+export const ORDER_CACHE_DAYS = 2;
 
 /** Never wrapped: the health check itself. */
 const PASS_THROUGH = new Set(['orders.isReachable']);

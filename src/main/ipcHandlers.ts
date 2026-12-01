@@ -4,18 +4,18 @@ import { orderManager } from './orderManager';
 import { getPrinters, testPrint } from './printerManager';
 import { isServerRunning } from './api/httpServer';
 import { db } from './data';
-import { signIn, signOut, getCurrentUser } from './authManager';
-import { getOfflineStatus, isDatabaseConnected } from './offlineManager';
-import { clearAlerts, dismissKotProblem, getAlertSnapshot, markAlertsRead, saveAlertSettings } from './desktopAlerts';
+import { signIn, signOut, getCurrentUser } from './auth/authManager';
+import { getOfflineStatus, isDatabaseConnected } from './offline/offlineManager';
+import { clearAlerts, dismissKotProblem, getAlertSnapshot, markAlertsRead, saveAlertSettings } from './alerts/desktopAlerts';
 import type { AlertSettings } from '../shared/alertTypes';
 import { getConnectionStatus } from './connectionSetup';
 import { saveConnectionSetup } from './setupManager';
 import { listDevices, revokeDevice, resetDevicePin } from './api/apiSecurity';
 import { cancelCode, createCode } from './api/pairingCodes';
 
-import { getAllPrinters, updatePrinter, removePrinter, getMaxPrinters } from './settingsManager';
+import { getAllPrinters, updatePrinter, removePrinter, getMaxPrinters } from './settings/settingsManager.js';
 import { getInvoiceSequenceStatus, resetInvoiceSequence } from './invoiceManager';
-import { exportSalesReport } from './reportExport';
+import { exportSalesReport } from './reports/reportExport.js';
 import { exportCurrentMenu, exportMenuTemplate } from './menuExport';
 import { commitMenuUpload, listMenuUploadLog, pickMenuUploadFile, saveUploadErrorRows } from './menuImport';
 import {
@@ -24,6 +24,8 @@ import {
   createUser,
   updateUser,
   setUserActive,
+  listEditorPins,
+  setEditorPin,
   listGroups,
   listPermissions,
   listGroupMemberships,
@@ -32,22 +34,22 @@ import {
   setGroupMembers,
   setUserGroups,
   getUserAccess,
-} from './userManager';
+} from './auth/userManager';
 import { getMenuItem, listMenuCategories, listMenuCategoriesAdmin, reorderMenuCategories, saveMenuCategory, saveMenuItem, setMenuCategoryActive } from './menuManager';
-import { getMyAccess,getReceiptText, saveBrandColor, saveReceiptText } from './accessManager';
+import { getMyAccess,getReceiptText, saveBrandColor, saveReceiptText } from './settings/accessManager';
 import { getTaxRate, placeOrder } from './orderEntryManager';
-import { getKotBoard, getKotWorkflow, getUnprintedKots, moveKot, moveKotItems, printKotNow, saveKotWorkflow } from './kotManager';
-import { addTaxRate, deleteTaxRate, listTaxRates } from './taxManager';
+import { getOrderQueueStatus, getOrderSyncLog, printQueuedKot, retryQueuedOrder, syncOrdersNow } from './sync/orderQueue.js';
+import { getKotBoard, getKotWorkflow, getUnprintedKots, moveKot, moveKotItems, printKotNow, saveKotWorkflow } from './kot/kotManager.js';
+import { addTaxRate, deleteTaxRate, listTaxRates } from './settings/taxManager';
 import {
   checkForUpdates,
   getInstallCheck,
   getUpdateStatus,
   installUpdate,
   setUpdateChannel,
-} from './updateManager.js';
+} from './updates/updateManager';
 import {
   listOrders,
-  listActiveTakeaway,
   getInvoiceOrderDetail,
   getOrdersActivityLog,
   editOrderItem,
@@ -70,17 +72,15 @@ import {
   setMenuItemsActive 
 } from './menuCache';
 import {
-  listTables,
-  savePayment,
   listManagedTables,
   saveManagedTable,
   setManagedTableActive,
   setManagedTableStatus,
-} from './tablesManager';
+} from './tables/tablesManager';
 import { config, normalizePrintMethod } from './config';
 import { setPrinterAddress } from './imagePrintHelper';
 import { IpcChannels } from '../shared/ipc';
-import { restartLiveWatch } from './liveUpdatesManager';
+import { restartLiveWatch } from './live/liveUpdatesManager.js';
 import type {
   ReceiptText,
   ServerStatus,
@@ -103,6 +103,7 @@ import type {
 import type { ConnectionSetupInput } from '../shared/connectionTypes';
 import type { SalesReportExportPayload, ReportBucket, ShiftWindow } from '../shared/reportTypes';
 import { registerTimingHandlers, timedHandle } from './ipcTimingManager.js';
+import { listActiveTakeaway, listTables, savePayment } from './dashboard/dashboardManager.js';
 
 /**
  * This machine's LAN IPv4 address — what Android should actually point the
@@ -269,6 +270,8 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
   timedHandle(IpcChannels.SET_USER_ACTIVE, (_e, userId: string, isActive: boolean) =>
     setUserActive(userId, isActive),
   );
+  timedHandle(IpcChannels.LIST_EDITOR_PINS, () => listEditorPins());
+  timedHandle(IpcChannels.SET_EDITOR_PIN, (_e, userId: string, pin: string | null) => setEditorPin(userId, pin));
 
   // User groups (admin-only — enforced server-side by the RPCs)
   timedHandle(IpcChannels.LIST_GROUPS, () => listGroups());
@@ -362,6 +365,12 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
   timedHandle(IpcChannels.ADD_TAX_RATE, (_e, payload: AddTaxRatePayload) => addTaxRate(payload));
   timedHandle(IpcChannels.DELETE_TAX_RATE, (_e, id: string) => deleteTaxRate(id));
   timedHandle(IpcChannels.PLACE_ORDER, (_e, payload: PlaceOrderPayload) => placeOrder(payload));
+  // Order queue (docs/ORDER_QUEUE.md): requests saved on this computer, not yet in the database.
+  timedHandle(IpcChannels.GET_ORDER_QUEUE, () => getOrderQueueStatus());
+  timedHandle(IpcChannels.RETRY_QUEUED_ORDER, (_e, id: string) => retryQueuedOrder(String(id)));
+  timedHandle(IpcChannels.GET_ORDER_SYNC_LOG, () => getOrderSyncLog());
+  timedHandle(IpcChannels.SYNC_ORDERS_NOW, () => syncOrdersNow());
+  timedHandle(IpcChannels.PRINT_QUEUED_KOT, (_e, id: string) => printQueuedKot(String(id)));
   timedHandle(IpcChannels.SAVE_MANAGED_TABLE, (_e, payload: SaveManagedTablePayload) =>
     saveManagedTable(payload),
   );

@@ -1,7 +1,7 @@
 // Waiter phone routes: sign out, /api/me, the waiter's own orders, mark served, and placing an order.
 
 import type { Express } from 'express';
-import { BadRemoteOrder, getMyOrders, getPhoneConfig, markItemServed, placeRemoteOrder, validateRemoteOrder } from '../../remoteOrderManager';
+import { BadRemoteOrder, getMyOrders, getPhoneConfig, markItemServed, placeRemoteOrder, validateRemoteOrder } from '../remoteOrderManager';
 import { deviceIdOf, deviceName, deviceUserId, revokeDevice } from '../apiSecurity';
 import { tablesError, UUID } from './routeHelpers';
 
@@ -73,6 +73,17 @@ export function registerPlaceOrderRoute(app: Express): void {
     if (!userId) return res.status(403).json({ error: 'This device is not tied to a user. Pair it again.' });
     try {
       const result = await placeRemoteOrder(body, userId, deviceName(res), deviceIdOf(res));
+      if ('queued' in result) {
+        // Saved on the desktop, still being sent (docs/ORDER_QUEUE.md). Not a 2xx, so a phone that does not
+        // know this reply keeps its cart; resending the same clientRequestId returns the order once it is in.
+        res.setHeader('Retry-After', '5');
+        return res.status(503).json({
+          error: 'The order is saved on the desktop and is being sent. Send it again with the same clientRequestId to check.',
+          code: 'ORDER_QUEUED',
+          clientRequestId: result.clientRequestId,
+          attempts: result.attempts,
+        });
+      }
       res.status(result.duplicate ? 200 : 201).json(result);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';

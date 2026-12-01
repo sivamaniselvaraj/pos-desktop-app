@@ -1,7 +1,7 @@
-import { db, offline } from './data';
-import { config } from './config';
-import { createSwrCache } from './swrCache';
-import type { MyAccess, OrgSettings, ReceiptText } from '../shared/types';
+import { db, offline } from '../data';
+import { config } from '../config';
+import { createSwrCache } from '../api/swrCache';
+import type { MyAccess, OrgSettings, ReceiptText } from '../../shared/types';
 
 /**
  * accessManager.ts

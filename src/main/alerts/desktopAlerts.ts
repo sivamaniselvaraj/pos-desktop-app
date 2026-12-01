@@ -1,18 +1,18 @@
 import { Notification, type BrowserWindow } from 'electron';
-import { config } from './config';
-import { orderManager } from './orderManager';
+import { config } from '../config';
+import { orderManager } from '../orderManager';
 import { addOrderWatchListener, phonesForOrder, publish } from './notificationHub';
 import { lateAlerts, type LateMemory } from './desktopAlertCore';
 import { where, type OrderWatchSnapshot } from './kotNotifierCore';
-import { IpcChannels } from '../shared/ipc';
-import type { FoodOrder } from '../shared/types';
+import { IpcChannels } from '../../shared/ipc';
+import { PICK_UP_ORDER_TYPE, type FoodOrder } from '../../shared/types';
 import type {
   AlertPush,
   AlertSettings,
   AlertSnapshot,
   DesktopAlert,
   DesktopAlertKind,
-} from '../shared/alertTypes';
+} from '../../shared/alertTypes';
 
 /**
  * desktopAlerts.ts: alerts on this computer (docs/DESKTOP_ALERTS.md).
@@ -120,7 +120,7 @@ export function alertNewPhoneOrder(p: {
   deviceByOrder.set(p.orderId, p.deviceId);
   const place = p.tableNumber
     ? `Table ${p.tableNumber}`
-    : p.orderType === 'pickup'
+    : p.orderType === PICK_UP_ORDER_TYPE
       ? 'Takeaway'
       : 'Dine-in';
   raise({

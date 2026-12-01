@@ -3,16 +3,17 @@ import { join } from 'path';
 import { existsSync, readFileSync } from 'fs';
 import { startHttpServer, stopHttpServer } from './api/httpServer';
 import { registerIpcHandlers } from './ipcHandlers';
-import { startKotReconciliation, stopKotReconciliation } from './kotReconciliation';
+import { startKotReconciliation, stopKotReconciliation } from './kot/kotReconciliation';
 import { startMenuCache, stopMenuCache } from './menuCache';
-import { initLogging } from './logger';
+import { initLogging } from './logger/logger.js';
 import { startPrinterWatch, stopPrinterWatch } from './printerManager';
 import { destroyHtmlPrintWindow } from './htmlPrintHelper';
-import { startUpdateManager, stopUpdateManager } from './updateManager';
-import { startOfflineMode, stopOfflineMode } from './offlineManager';
-import { startLiveUpdates, stopLiveUpdates } from './liveUpdatesManager';
-import { startDesktopAlerts } from './desktopAlerts';
-import { startNotificationHub } from './notificationHub';
+import { startUpdateManager, stopUpdateManager } from './updates/updateManager';
+import { startOfflineMode, stopOfflineMode } from './offline/offlineManager';
+import { startOrderQueue, stopOrderQueue } from './sync/orderQueue';
+import { startLiveUpdates, stopLiveUpdates } from './live/liveUpdatesManager';
+import { startDesktopAlerts } from './alerts/desktopAlerts';
+import { startNotificationHub } from './alerts/notificationHub';
 import { IpcChannels } from '../shared/ipc';
 
 // First thing: copy every console line into the log file (see logger.ts), so
@@ -157,7 +158,7 @@ app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
 
   // Load settings from DB or local config
-  const { loadSettings } = await import('./settingsManager.js');
+  const { loadSettings } = await import('./settings/settingsManager.js');
   await loadSettings();
 
   registerIpcHandlers(() => mainWindow);
@@ -177,6 +178,10 @@ app.whenReady().then(async () => {
   // it to the printer because the app was down when it should have fired.
   // See kotReconciliation.ts for the full design and its constraints.
   startKotReconciliation();
+
+  // Order queue (docs/ORDER_QUEUE.md): new orders are saved on this computer first and
+  // sent one at a time with a request id; this sends what an earlier run left behind.
+  startOrderQueue(() => mainWindow);
 
   // Populates the in-memory menu cache now, then refreshes every 5 minutes.
   // See menuCache.ts.
@@ -214,6 +219,7 @@ app.whenReady().then(async () => {
 app.on('window-all-closed', () => {
   stopHttpServer();
   stopKotReconciliation();
+  stopOrderQueue();
   stopMenuCache();
   stopPrinterWatch();
   stopUpdateManager();

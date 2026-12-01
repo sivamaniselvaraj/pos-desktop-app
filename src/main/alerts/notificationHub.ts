@@ -1,6 +1,6 @@
 import type { Response } from 'express';
-import { db, offline } from './data';
-import { config } from './config';
+import { db, offline } from '../data';
+import { config } from '../config';
 import {
   diffStates,
   routeOrders,
@@ -9,7 +9,7 @@ import {
   type OrderWatchSnapshot,
   type PhoneNotification,
 } from './kotNotifierCore';
-import type { LiveChange } from '../shared/liveTypes';
+import type { LiveChange } from '../../shared/liveTypes';
 
 /**
  * notificationHub.ts: LAN-only notifications to the phone that placed an order.
@@ -146,11 +146,11 @@ async function pollOnce(): Promise<void> {
   if (busy || !config.outletId || config.apiDevices.length === 0) return;
   const phones = config.apiDevices.length > 0;
   if (!phones) {
-      // Desktop alerts only: every 30 s, and only when they are switched on.
-      if (!watchListeners.some((l) => l.wanted())) return;
-      if (Date.now() - lastDesktopOnlyRead < DESKTOP_ONLY_POLL_MS) return;
-    }
-    if (offline.monitor.isOffline()) return; // nothing to read; compared again once back online
+    // Desktop alerts only: every 30 s, and only when they are switched on.
+    if (!watchListeners.some((l) => l.wanted())) return;
+    if (Date.now() - lastDesktopOnlyRead < DESKTOP_ONLY_POLL_MS) return;
+  }
+  if (offline.monitor.isOffline()) return; // nothing to read; compared again once back online
   busy = true;
   try {
     lastDesktopOnlyRead = Date.now();

@@ -143,7 +143,7 @@ export function KotWorkflow() {
         </div>
         <div className={`${styles.cols} ${styles.steps}`}>
           <span>Order</span><span>Step name</span><span>Colour</span><span>Button to enter this step</span>
-          <span>Can go back to</span><span>On board</span><span></span>
+          <span>Can go back to</span><span>On board</span><span>Notify phone</span>
         </div>
         {rows.map((r, i) => {
           const first = i === 0;
@@ -225,7 +225,7 @@ export function KotWorkflow() {
           </button>
         </div>
         <div className={`${styles.cols} ${styles.levelsGrid}`}>
-          <span>Level</span><span>Starts after (minutes)</span><span>Colour</span><span>Tell phone</span><span></span>
+          <span>Level</span><span>Starts after (minutes)</span><span>Colour</span><span>Notify phone</span><span></span>
         </div>
         {levels.map((l, i) => (
           <div key={i} className={`${styles.row} ${styles.levelsGrid}`}>

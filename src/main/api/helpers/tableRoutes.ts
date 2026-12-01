@@ -1,7 +1,7 @@
 // Table routes for phones: GET/POST /api/tables, GET /api/tables/:tableId, GET /api/overdue-thresholds (docs/ADD_TABLE_API.md).
 
 import type { Express } from 'express';
-import { addTableForPhone, BadRemoteOrder, getKotSettingsForPhones, getTablesForPhones, validateNewTable } from '../../remoteOrderManager';
+import { addTableForPhone, BadRemoteOrder, getKotSettingsForPhones, getTablesForPhones, validateNewTable } from '../remoteOrderManager';
 import { deviceName, deviceUserId, isSafeId } from '../apiSecurity';
 import { tablesError } from './routeHelpers';
 

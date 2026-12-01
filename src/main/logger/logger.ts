@@ -31,7 +31,7 @@ import {
 } from 'fs';
 import { join } from 'path';
 import { format } from 'util';
-import {PrintMethod } from '../shared/types';
+import {PrintMethod } from '../../shared/types';
 
 const MAX_BYTES = 5 * 1024 * 1024; // 5 MB per file
 const KEEP_OLD = 2; // main.1.log, main.2.log

@@ -48,11 +48,15 @@ import type {
   AddTaxRatePayload,
   MyAccess,
   ManagedUser,
+  EditorPinStatus,
   OutletOption,
   CreateUserPayload,
   UpdateUserPayload,
   InvoiceSequenceStatus,
   OrderType,
+  ApiMyOrder,
+  PhoneKotSettings,
+  ReleasePolicy,
 } from '../../shared/types';
 import type { LiveChangeScope } from '../../shared/liveTypes';
 import type {
@@ -71,6 +75,7 @@ import type {
   DailySummaryReport
 } from '../../shared/reportTypes';
 import { MenuUploadLogBatch } from '../../shared/menuUploadTypes';
+import { OrderWatchSnapshot, PhoneSnapshot } from '../alerts/kotNotifierCore';
 
 
 
@@ -222,19 +227,37 @@ export interface NewOrderLine {
 export interface OrderEntryRepository {
   /** Rates in force now for the signed-in user's outlet. */
   getTaxRates(): Promise<TaxRates>;
+    /**
+   * The one call that creates an order (place_order_once, docs/ORDER_QUEUE.md): dine-in (tableId set)
+   * or pickup, for the signed-in user (New order) or, with `waiterId`, for a phone's waiter (the
+   * signed-in desktop user needs users.manage). Prices come from the menu in the database.
+   * Idempotent: a second call with the same clientRequestId returns the order the first one made,
+   * with duplicate: true.
+   */
 
-  placeNewOrder(args: {
-    userId: string,
+  placeOrderOnce(args: {
     orderType: OrderType;
     outletId: string;
-    tableId: string;
-    items: NewOrderLine[];
+    tableId: string | null;
+    items: { menuItemId: string; quantity: number; note?: string | null }[];
+    clientRequestId: string;
     customerName: string | null;
     customerPhone: string | null;
     notes: string | null;
-  }): Promise<{ orderId: string; orderNumber: number; invoiceNumber: string, duplicate: boolean }>;
+        /** A phone's order: the waiter it is for, and the phone that sent it. */
+    waiterId?: string;
+    deviceName?: string;
+    deviceId?: string;
+    /** Its KOT already printed while it waited in the order queue: save the lines as printed. */
+    kotPrinted?: boolean;
+    /** The temporary numbers it was given offline ("off-118"): the order is saved as entered offline. */
+    offlineOrderRef?: string;
+    offlineInvoiceRef?: string;
+  }): Promise<{ orderId: string; orderNumber: number; invoiceNumber: string; duplicate: boolean }>;
   /** Best effort details for the confirmation. */
   getOrderSummary(orderId: string): Promise<{ orderNumber?: number; invoiceNumber?: string }>;
+    /** The outlet's latest order and invoice numbers (get_last_order_numbers). */
+  getLastNumbers(): Promise<{ orderNumber?: number; invoiceNumber?: string }>;
 }
 
 // ---------------------------------------------------------------------------
@@ -370,35 +393,20 @@ export interface MenuRepository {
 // Tax rates (Tax rates screen). Authorized server-side (tax.manage).
 // ---------------------------------------------------------------------------
 export interface RemoteOrderRepository {
-  /** Places an order for the phone's user (place_order_as). Prices come from the menu in the database. */
-  placeOrderAs(p: {
-    waiterId: string;
-    orderType: 'dine_in' | 'pickup' | 'takeaway';
-    tableId: string | null;
-    outletId: string;
-    items: OrderItem[];
-    customerName?: string;
-    customerPhone?: string;
-    notes?: string;
-    deviceName: string;
-    /** The paired device's id; the order's notifications go to that device. */
-    deviceId: string;
-    clientRequestId: string;
-  }): Promise<{ orderId: string; orderNumber: number; invoiceNumber: string, duplicate: boolean }>;
   /** Open orders placed from phones, with their KOT state and the notification settings (get_phone_orders). */
-  listPhoneOrders(): Promise<import('../kotNotifierCore').PhoneSnapshot>;
+  listPhoneOrders(): Promise<PhoneSnapshot>;
   /**
    * Every open order of the outlet (placed here, on another PC or from a phone) with its KOT state,
    * and the same settings (get_order_watch, docs/DESKTOP_ALERTS.md). On a database without it,
    * answers the phone orders only with `allOrders: false`.
    */
-  listOrderWatch(): Promise<import('../kotNotifierCore').OrderWatchSnapshot>;
+  listOrderWatch(): Promise<OrderWatchSnapshot>;
   /** The unsettled orders (not completed, not cancelled) this waiter placed in the outlet (get_my_orders). */
-  listMyOrders(waiterId: string): Promise<import('../../shared/types').ApiMyOrder[]>;
+  listMyOrders(waiterId: string): Promise<ApiMyOrder[]>;
   /** Sets one item of this waiter's own open order to 'served' (mark_item_served). Safe to repeat. */
   markItemServed(p: { waiterId: string; orderId: string; itemId: string }): Promise<{ already: boolean; fromStatus: string }>;
   /** The outlet's overdue (waiting-time) levels and kitchen steps for phones (get_kot_settings). */
-  getKotSettings(waiterId: string): Promise<import('../../shared/types').PhoneKotSettings>;
+  getKotSettings(waiterId: string): Promise<PhoneKotSettings>;
 }
 
 export interface DevicePairingRepository {
@@ -441,6 +449,10 @@ export interface UserRepository {
   create(payload: CreateUserPayload): Promise<void>;
   update(payload: UpdateUserPayload): Promise<void>;
   setActive(userId: string, isActive: boolean): Promise<void>;
+  /** Editors of the caller's organization that have an approval PIN (docs/APPROVAL_PIN.md). */
+  listEditorPins(): Promise<EditorPinStatus[]>;
+  /** Sets (4 to 6 digits) or clears (null) an editor's approval PIN. */
+  setEditorPin(userId: string, pin: string | null): Promise<void>;
 }
 
 /** User groups: named permission bundles whose members inherit them (identity-management style). */
@@ -485,7 +497,7 @@ export interface ReportRepository {
 
 export interface ReleaseRepository {
   /** The app release policy (get_app_release_policy): minimum and blocked versions. null when there is no row. */
-  getPolicy(): Promise<import('../../shared/types').ReleasePolicy | null>;
+  getPolicy(): Promise<ReleasePolicy | null>;
 }
 
 // ---------------------------------------------------------------------------

@@ -1,33 +1,20 @@
-import { db, TableValues } from './data';
-import { config } from './config';
-import type { 
-  TableCard, 
-  SavePaymentPayload, 
+import { db, TableValues } from '../data';
+import { config } from '../config';
+import type {
   ManagedTable,
   ManagedTableStatus,
-  SaveManagedTablePayload, 
-} from '../shared/types';
-
-
-const TABLES_NAME = 'tables';
+  SaveManagedTablePayload,
+} from '../../shared/types';
+import { compareTableNumbers } from './phoneTables';
 
 /**
  * tablesManager.ts
  * ---------------------------------------------------------------------------
- * Backs the Dashboard's table-cards view and the Tables management page.
- * Validation and business rules live here; storage is behind db.tables.
- * Printing, viewing items, and editing an order reuse the functions
- * ordersListManager.ts already has, via IPC.
+ * Backs the Tables management page (the Dashboard's table cards are in
+ * dashboard/dashboardManager.ts). Validation and business rules live here;
+ * storage is behind db.tables.
  * ---------------------------------------------------------------------------
  */
-
-export function listTables(): Promise<TableCard[]> {
-  return db.tables.listCards();
-}
-
-export function savePayment(payload: SavePaymentPayload): Promise<void> {
-  return db.tables.savePayment(payload);
-}
 
 // ---------------------------------------------------------------------------
 // Tables management page. Scoped to this machine's outlet (config.outletId);
@@ -46,17 +33,6 @@ const DB_STATE: Record<ManagedTableStatus, string> = {
   reserved: 'reserved',
   cleaning: 'cleaning',
 };
-
-
-/** "1, 2, 2A, 10": leading number first, then the full text. */
-function compareTableNumbers(a: string, b: string): number {
-  const na = /^\d{1,9}/.exec(a);
-  const nb = /^\d{1,9}/.exec(b);
-  if (na && nb && Number(na[0]) !== Number(nb[0])) return Number(na[0]) - Number(nb[0]);
-  if (na && !nb) return -1;
-  if (!na && nb) return 1;
-  return a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
-}
 
 export async function listManagedTables(): Promise<ManagedTable[]> {
   const rows = await db.tables.listManaged(requireOutletId());
