@@ -465,3 +465,14 @@
   font-weight: 600;
   color: #b91c1c;
 }
+
+/* Orders for the table still in this computer's queue (docs/ORDER_QUEUE.md). */
+.pendingSync {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--warning);
+  border: 1px dashed var(--warning);
+  border-radius: 2px;
+  padding: 1px 6px;
+  align-self: flex-start;
+}

@@ -34,6 +34,7 @@ function typeLabel(orderType: string): string {
 }
 
 export function orderTitle(o: ActiveTakeawayOrder): string {
+  if (o.pendingSync) return `Order ${o.pendingSync.ref}`;
   return o.orderNumber!='' ? `Order #${o.orderNumber}` : `Order ${o.orderId.slice(0, 8)}`;
 }
 
@@ -205,12 +206,19 @@ export function TakeawayBoard({
           {orders.map((o) => {
             const mins = minutesSince(o.createdAt, now);
             const busy = busyId === o.orderId;
+            // A queued order (docs/ORDER_QUEUE.md): not in the database yet, read-only until synced.
+            const pending = o.pendingSync;
             return (
               <div key={o.orderId} className={`${styles.card} ${o.orderType === 'delivery' ? styles.delivery : ''}`}>
                 <span className={styles.accent} />
                 <div className={styles.topRow}>
                   <div className={styles.title}>{orderTitle(o)}</div>
                   <div className={styles.badges}>
+                    {pending && (
+                      <span className={`${styles.badge} ${styles.badgePending}`} title="Saved on this computer, not in the database yet. See Order sync.">
+                        {pending.state === 'failed' ? 'Not placed' : pending.waitingForConnection ? 'Not synced · offline' : 'Not synced'}
+                      </span>
+                    )}
                     {o.orderType === 'delivery' && <span className={styles.badge}>{typeLabel(o.orderType)}</span>}
                     {o.orderSource !== 'pos' && (
                       <span className={`${styles.badge} ${styles.badgeMobile}`}>
@@ -234,6 +242,9 @@ export function TakeawayBoard({
                     {o.discountAmount > 0 && <span className={styles.discount} title="Discount applied"> −{formatMoney(o.discountAmount)}</span>}
                   </div>
                 </div>
+                {pending ? (
+                  <div className={styles.pendingHint}>Print, edit and complete once it is synced.</div>
+                ) : (
                 <div className={styles.actions}>
                   <button className={styles.iconBtn} title="Print Bill" onClick={() => handlePrint(o)} disabled={busy}>
                     <Icon name="print" size={16} />
@@ -258,6 +269,7 @@ export function TakeawayBoard({
                     </button>
                   )}
                 </div>
+                )}
               </div>
             );
           })}

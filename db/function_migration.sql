@@ -5495,3 +5495,85 @@ as $$
 $$;
 
 grant execute on function list_table_bills_for_outlet() to authenticated;
+
+
+create or replace function create_order_for(
+  p_actor          uuid,
+  p_order_type     text,
+  p_table_id       uuid,
+  p_outlet_id      uuid,
+  p_items          jsonb,
+  p_customer_name  text default null,
+  p_customer_phone text default null,
+  p_notes          text default null,
+  p_device_name    text default null,
+  p_request_id     text default null,
+  p_device_id      text default null
+) returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_outlet      uuid;
+  v_waiter_name text;
+  v_order_id    uuid;
+  v_dine_in     boolean := (p_order_type = 'dine_in');
+begin
+  if p_order_type not in ('dine_in', 'takeaway') then
+    raise exception 'Unknown order type';
+  end if;
+  if p_actor is null then
+    raise exception 'Not authenticated';
+  end if;
+  if not user_has_permission(p_actor, 'orders.place') then
+    raise exception 'Not allowed to place orders';
+  end if;
+
+  select p.outlet_id, p.first_name into v_outlet, v_waiter_name
+    from profiles p
+   where p.user_id = p_actor;
+  if v_outlet is null then
+    raise exception 'Your account has no outlet';
+  end if;
+  if p_outlet_id is not null and p_outlet_id <> v_outlet then
+    raise exception 'Not allowed to place orders for this outlet';
+  end if;
+
+  if v_dine_in and not exists (select 1 from tables t
+                                where t.id = p_table_id and t.outlet_id = v_outlet
+                                  and t.is_active = true) then
+    raise exception 'Table not found in your outlet';
+  end if;
+
+  perform assert_order_items_valid(p_items, v_outlet);
+
+  insert into orders (
+    table_id, order_type, status, waiter_id, outlet_id, order_number,
+    customer_name, customer_phone, notes,
+    subtotal_amount, tax_amount, total_amount, confirmed_at,
+    placed_via_device, client_request_id, placed_via_device_id, order_source
+  ) values (
+    case when v_dine_in then p_table_id end, p_order_type, 'preparing', p_actor,
+    v_outlet, get_next_order_number(v_outlet),
+    nullif(btrim(p_customer_name), ''), nullif(btrim(p_customer_phone), ''), nullif(btrim(p_notes), ''),
+    0, 0, 0, now(),
+    nullif(btrim(p_device_name), ''), nullif(btrim(p_request_id), ''),
+    nullif(btrim(p_device_id), ''),
+    case when nullif(btrim(p_device_id), '') is not null or nullif(btrim(p_device_name), '') is not null
+         then 'mobile' else 'pos' end
+  )
+  returning id into v_order_id;
+
+  perform insert_order_items(v_order_id, v_outlet, p_items);
+  perform recompute_order_totals(v_order_id);
+
+  if v_dine_in then
+    update tables set status = 'occupied' where id = p_table_id;
+  end if;
+
+  return v_order_id;
+end;
+$$;
+
+revoke all on function create_order_for(uuid, text, uuid, uuid, jsonb, text, text, text, text, text, text) from public, anon, authenticated;

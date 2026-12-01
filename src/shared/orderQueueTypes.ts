@@ -25,7 +25,32 @@ export interface OrderQueueJobView {
   offlineInvoiceRef: string | null;
   /** Its KOT was printed on this computer while it waited. */
   kotPrinted: boolean;
+  /** The computer is offline: it is not being tried, and goes as soon as the connection is back. */
+  waitingForConnection: boolean;
 }
+
+/**
+ * An order still in this computer's queue, shown on the Orders list, the
+ * Dashboard and the KDS board before it reaches the database
+ * (docs/ORDER_QUEUE.md "Queued orders on the screens"). Such rows and cards
+ * are read-only: they have no order id yet.
+ */
+export interface PendingSyncMark {
+  /** The request id (the queue's id). */
+  requestId: string;
+  /** Its temporary order number ("off-118") or queue reference ("Q-7F3C"). */
+  ref: string;
+  /** Its temporary bill number, if it was given one. */
+  invoiceRef: string | null;
+  state: OrderQueueJobState;
+  /** The computer is offline: it goes as soon as the connection is back. */
+  waitingForConnection: boolean;
+  /** Estimated total of this order (the database recalculates it). */
+  total: number;
+}
+
+/** The id the screens use for a queued order's row or card (never a real order id). */
+export const PENDING_ORDER_PREFIX = 'pending:';
 
 export interface OrderQueueStatus {
   /** Oldest first: the order they are sent in. */

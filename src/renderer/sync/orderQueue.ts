@@ -8,6 +8,7 @@ export function queueStateText(j: OrderQueueJobView): string {
     case 'sending':
       return j.attempts > 1 ? `Sending (try ${j.attempts})` : 'Sending';
     case 'retrying':
+      if (j.waitingForConnection) return 'Offline, sends when the connection is back';
       return j.retryInSeconds != null && j.retryInSeconds > 0
         ? `Not sent yet, trying again in ${j.retryInSeconds} s (try ${j.attempts})`
         : `Not sent yet, trying again (try ${j.attempts})`;

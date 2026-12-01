@@ -1,4 +1,6 @@
-import { db } from '../data';
+import { db, offline } from '../data';
+import { listPendingOrders } from '../sync/orderQueue';
+import { withPendingKots } from '../sync/pendingOrdersCore';
 import { orderManager } from '../orderManager';
 import { printQueue } from '../printQueueManager';
 import { PRINT_KOT_ONLY, type KotBoard, type KotWorkflow, type UnprintedKot } from '../../shared/types';
@@ -9,22 +11,63 @@ import { PRINT_KOT_ONLY, type KotBoard, type KotWorkflow, type UnprintedKot } fr
  * checks here only give friendlier messages.
  */
 
-export function getKotBoard(userId:string): Promise<KotBoard> {
-  return db.kots.getBoard(userId);
+/**
+ * The KDS board. Offline it is the last copy saved on this computer; orders
+ * still in this computer's queue are added to the first step, marked not
+ * synced (docs/ORDER_QUEUE.md "Queued orders on the screens").
+ */
+export async function getKotBoard(userId:string): Promise<KotBoard> {
+  let board: KotBoard;
+    try {
+      board = await db.kots.getBoard(userId);
+      // A saved copy carries the time it was read: the board's clock is this computer's while offline.
+      if (offline.monitor.isOffline()) board = { ...board, now: new Date().toISOString() };
+    } catch (err) {
+      const pending = offline.monitor.isOffline() ? await listPendingOrders() : [];
+      if (pending.length === 0) throw err;
+      board = await boardFromWorkflow(); // no saved copy yet: the steps from the saved workflow
+    }
+    return withPendingKots(board, await listPendingOrders());
 }
 
+/** An empty board with the outlet's steps (from the saved workflow), for the queued orders when no board copy exists. */
+async function boardFromWorkflow(): Promise<KotBoard> {
+  const w = await db.kots.getWorkflow();
+  const steps = w.steps.filter((s) => s.id);
+  return {
+    now: new Date().toISOString(),
+    statuses: steps.map((s, i) => ({
+      id: s.id as string,
+      code: s.code,
+      name: s.name,
+      color: s.color,
+      actionLabel: s.actionLabel,
+      sortOrder: i,
+      isInitial: i === 0,
+      isFinal: i === steps.length - 1,
+      showOnBoard: s.showOnBoard,
+    })),
+    transitions: [],
+    levels: w.levels,
+    kots: [],
+  };
+}
+
+/** reason: given when the card goes to a 'cancelled' step (the board asks why); saved in the activity log. */
 export function moveKot(orderId: string, toStatusId: string, fromStatusId: string, userId:string): Promise<void> {
   if (!orderId || !toStatusId || !fromStatusId) throw new Error('Choose the order and the step to move it to.');
   return db.kots.move(orderId, toStatusId, fromStatusId, userId);
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function checkItemMove(orderId: string, itemIds: string[], toStatusId: string, fromStatusId: string): string[] {
   if (!orderId || !toStatusId || !fromStatusId) throw new Error('Choose the order and the step to move it to.');
-  const ids = [...new Set(Array.isArray(itemIds) ? itemIds : [])].filter((id) => typeof id === 'string' && id);
+  const ids = [...new Set(Array.isArray(itemIds) ? itemIds : [])].filter((id) => typeof id === 'string' && UUID.test(id));
   if (ids.length === 0) throw new Error('Choose the dishes to move.');
   if (ids.length > 200) throw new Error('Too many dishes in one move.');
   return ids;
 }
-
 
 /** KDS board: move only these dishes of the order. The order's card moves when all its live dishes have moved. */
 export function moveKotItems(orderId: string, itemIds: string[], toStatusId: string, fromStatusId: string, userId:string): Promise<void> {

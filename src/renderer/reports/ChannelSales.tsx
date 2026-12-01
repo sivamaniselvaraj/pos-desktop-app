@@ -8,7 +8,7 @@ import { downloadCsv, m2, type CsvCell } from '../lib/reportCsv';
 import styles from './styles/Reports.module.css';
 import { brandColour, orderTypeLabel, pct1, rangeLabel, rangeOk, share, sourceLabel, typeColour, type DateRange } from './common';
 
-const TYPE_ORDER = ['dine-in', 'pickup', 'delivery'];
+const TYPE_ORDER = ['dine_in', 'pickup', 'delivery'];
 
 export function ChannelSalesTab({ outletId }: { outletId: string }) {
   const [range, setRange] = useState<DateRange>(() => presetRange('thisMonth'));

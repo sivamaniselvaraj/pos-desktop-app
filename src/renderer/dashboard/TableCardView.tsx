@@ -60,6 +60,15 @@ export const TableCardView = memo(function TableCardView({
   onPay,
 }: TableCardViewProps) {
   const st = statusOf(table);
+  // Orders for this table still in this computer's queue (docs/ORDER_QUEUE.md).
+  const pending = table.pendingOrders ?? [];
+  const onlyPending = pending.length > 0 && !table.orderId;
+  const pendingText =
+    pending.length === 0
+      ? ''
+      : pending.some((p) => p.state === 'failed')
+        ? 'Not placed · see Order sync'
+        : `${pending.length === 1 ? '1 order' : `${pending.length} orders`} not synced${pending.some((p) => p.waitingForConnection) ? ' · offline' : ''}`;
   return (
     <div className={`${styles.card} ${styles[st.key] ?? ''}`}>
       <span className={styles.accent} />
@@ -79,6 +88,14 @@ export const TableCardView = memo(function TableCardView({
       </div>
       <div className={styles.cardBottom}>
         <div className={styles.cardStatus}>{st.label}</div>
+        {pending.length > 0 && (
+          <div
+            className={styles.pendingSync}
+            title={`Saved on this computer, not in the database yet: ${pending.map((p) => p.ref).join(', ')}. The bill can be printed once it is synced.`}
+          >
+            {pendingText}
+          </div>
+        )}
         {table.cardStatus !== 'available' && (
           <div className={styles.cardTime}>
             {showBillNo && table.invoiceNumber ? `Bill ${displayInvoiceNumber(table.invoiceNumber)} · ` : ''}

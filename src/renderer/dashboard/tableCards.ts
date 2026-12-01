@@ -17,6 +17,11 @@ function sameList<T>(a: readonly T[] | undefined, b: readonly T[] | undefined): 
   return true;
 }
 
+/** The queued orders on a tile (docs/ORDER_QUEUE.md), as one comparable string. */
+function pendingKey(t: TableCard): string {
+  return (t.pendingOrders ?? []).map((p) => `${p.requestId}:${p.state}:${p.waitingForConnection}:${p.ref}:${p.total}`).join('|');
+}
+
 /** True when every field a tile shows (or acts on) is the same. */
 export function sameCard(a: TableCard, b: TableCard): boolean {
   return (
@@ -34,7 +39,8 @@ export function sameCard(a: TableCard, b: TableCard): boolean {
     a.floor === b.floor &&
     a.capacity === b.capacity &&
     sameList(a.orderIds, b.orderIds) &&
-    sameList(a.orderNumbers, b.orderNumbers)
+    sameList(a.orderNumbers, b.orderNumbers) &&
+    pendingKey(a) === pendingKey(b)
   );
 }
 

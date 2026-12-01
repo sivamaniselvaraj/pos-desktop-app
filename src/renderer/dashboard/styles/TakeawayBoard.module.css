@@ -169,3 +169,16 @@
 .error {
   composes: errorBox from '../../styles/shared.module.css';
 }
+
+/* A queued order not in the database yet (docs/ORDER_QUEUE.md). */
+.badgePending {
+  background: transparent;
+  border: 1px dashed var(--warning);
+  color: var(--warning);
+}
+
+.pendingHint {
+  font-size: 12px;
+  color: var(--text-muted);
+  padding-top: 6px;
+}

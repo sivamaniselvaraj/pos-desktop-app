@@ -20,7 +20,7 @@ import type { LiveRepository } from './ports';
 export type * from './ports';
 export type { ConnectivitySnapshot, ConnectivityState, LocalStoreInfo, OfflineStatusParts } from './offline';
 export { OfflineError, OFFLINE_MESSAGE } from './offline';
-export { onLocalWrite } from './live';
+export { onLocalWrite, announceLocalChange } from './live';
 
 const factories: Record<string, () => DataProvider> = {
   supabase: createSupabaseProvider,

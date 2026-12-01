@@ -257,7 +257,7 @@ export function KDSBoardPage() {
     const step = stepOfItem(it, k);
     const next = forwardOf(step?.id ?? null);
     const ahead = !!step && !!cardStep && step.sortOrder > cardStep.sortOrder;
-    if (!ahead && next) {
+    if (!ahead && next && !k.pendingSync) {
       return (
         <span className={styles.go} style={{ color: next.color }}>
           {next.actionLabel || next.name} ›
@@ -268,7 +268,7 @@ export function KDSBoardPage() {
       return (
         <span className={styles.pill} style={{ background: step.color, color: textOn(step.color) }}>
           ✓ {step.name}
-          {next && canMove ? ' ›' : ''}
+          {next && canMove && !k.pendingSync ? ' ›' : ''}
         </span>
       );
     }
@@ -336,6 +336,9 @@ export function KDSBoardPage() {
               const done = live.length - atStep.length;
               const backs = backsOf(k.statusId);
               const cardBusy = busy.has(k.id);
+              // A queued order (not in the database yet, docs/ORDER_QUEUE.md) cannot be moved until it is synced.
+              const pending = k.pendingSync;
+              const cardCanMove = canMove && !pending;
               const picking = backPick?.cardId === k.id ? backPick : null;
               // const strip = [
               //   isDine(k) ? 'DINE-IN' : 'TAKEAWAY',
@@ -357,7 +360,7 @@ export function KDSBoardPage() {
                       <span className={styles.chip}>{status.name}</span>
                     </div>
                     <div className={styles.headRow2}>
-                      <span>Order #{k.orderNumber}</span>
+                      <span>{pending ? pending.ref : `Order #${k.orderNumber}`}</span>
                       <span className={styles.grow} />
                       <span>{clock(k.createdAt)}</span>
                       <span>{mins} min</span>
@@ -375,6 +378,11 @@ export function KDSBoardPage() {
                   </div>
 
                   {flash.has(k.id) && <div className={styles.flash}>All {flash.get(k.id)?.toLowerCase()}</div>}
+                  {pending && (
+                    <div className={styles.pendingSync} title="Saved on this computer, not in the database yet. It moves on the board once it is synced (Order sync).">
+                      {pending.waitingForConnection ? 'Not synced · offline' : pending.state === 'failed' ? 'Not placed · see Order sync' : 'Not synced yet'}
+                    </div>
+                  )}
 
                   {picking ? (
                     <div className={styles.picker}>

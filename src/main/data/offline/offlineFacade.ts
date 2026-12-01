@@ -53,6 +53,8 @@ export const MIRRORED: Record<string, Record<string, MirrorRule>> = {
   },
   kots: {
     getWorkflow: { scope: 'user' },
+    // The KDS board offline (2026-12-01): the last board, plus the queued orders (docs/ORDER_QUEUE.md).
+    getBoard: { scope: 'user' },
   },
   remoteOrders: {
     getKotSettings: { scope: 'user' },

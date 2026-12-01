@@ -268,5 +268,16 @@ function phoneKot(job: QueueJob<unknown>): FoodOrder {
 registerOrderRunner('phone', sendRemoteOrder, phoneKot, (job) => {
   const { req } = job.payload as PhoneOrderJob;
   const dineIn = req.orderType === DINE_IN_ORDER_TYPE;
-  return { orderType: dineIn ? DINE_IN_ORDER_TYPE : PICK_UP_ORDER_TYPE, tableId: dineIn ? (req.tableId ?? null) : null };
+  const tableId = dineIn ? (req.tableId ?? null) : null;
+  return { 
+    orderType: dineIn ? DINE_IN_ORDER_TYPE : PICK_UP_ORDER_TYPE, 
+    tableId,
+    tableNumber: tableId ? (tableNumbers.get(tableId) ?? null) : null,
+    tableFloor: tableId ? (tableFloors.get(tableId) ?? null) : null,
+    customerName: req.customerName ?? null,
+    customerPhone: req.customerPhone ?? null,
+    notes: req.notes ?? null,
+    items: req.items.map((i) => ({ menuItemId: i.menuItemId, quantity: Number(i.quantity) || 0, note: i.note ?? null })),
+    // No totals: estimated from the menu cache when the screens ask (orderQueue.ts listPendingOrders).
+  };
 });

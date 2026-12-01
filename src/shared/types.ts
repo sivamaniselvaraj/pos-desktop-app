@@ -1,5 +1,7 @@
 // Shared types: imported by both the Electron main process and the React renderer.
 
+import { PendingSyncMark } from './orderQueueTypes';
+
 export interface EditorPinStatus {
   userId: string;
   setAt: string;
@@ -329,6 +331,8 @@ export interface OrderListRow {
   cancelledCount: number;
   /** Where the dishes of this row are in the kitchen. Null/absent when the row has no live dishes. */
   kitchen?: OrderKitchen | null;
+  /** Set on an order still in this computer's queue (not in the database yet): read-only, orderId is "pending:<request id>". */
+  pendingSync?: PendingSyncMark;
 }
 /** Live dishes (by quantity) per order_items.status for an Orders list row, plus how many were not yet sent to the kitchen printer. */
 export interface OrderKitchen {
@@ -731,6 +735,8 @@ export interface KotCard {
   kotCount: number;
   /** statusId is the step of the least advanced live dish; each item carries its own step. */
   items: KotCardItem[];
+    /** Set on an order still in this computer's queue: shown in the first step, cannot be moved until it is synced. */
+  pendingSync?: PendingSyncMark;
 }
 export interface KotBoard {
   /** Server time when the board was read (to correct clock differences). */
@@ -898,6 +904,13 @@ export interface TableCard {
    * db/migrations/table_pending_since.sql.
    */
   pendingSince?: string | null;
+  /**
+   * Orders for this table still in this computer's queue (not in the database
+   * yet; docs/ORDER_QUEUE.md). Their estimated totals are included in
+   * orderTotalAmount. A card with these and no orderIds is made of queued
+   * orders only: nothing can be printed or paid on it until they are synced.
+   */
+  pendingOrders?: PendingSyncMark[];
 }
 export type PaymentMethod = 'card' | 'cash' | 'upi' | 'part-payment';
 

@@ -4,7 +4,7 @@ import { FinalOrderError, queuedKotOrder, registerOrderRunner, submitOrder, type
 import type { FoodOrder, OrderItem } from '../shared/types';
 import { noteLastNumbers } from './sync/offlineNumbers';
 import type { QueueJob } from './sync/orderQueueCore';
-import { getCachedMenuItems } from './menuCache';
+import { menuById, pricedLine } from './orderPricing';
 import { config } from './config';
 import { setOrderDiscount } from './ordersListManager';
 import { applyDiscount, computeTotals, type PricedLine } from '../shared/orderTotals';
@@ -12,6 +12,7 @@ import { cleanItemNote } from '../shared/itemNote';
 import type { PlaceOrderPayload, PlaceOrderResult, TaxRates } from '../shared/types';
 import {
   DINE_IN_ORDER_TYPE,
+  PICK_UP_ORDER_TYPE,
 }from '../shared/types';
 
 /**
@@ -67,8 +68,7 @@ export async function placeOrder(payload: PlaceOrderPayload): Promise<PlaceOrder
   if (isDineIn && !payload.tableId) throw new Error('Select a table for a dine-in order.');
   const requestId = cleanRequestId(payload.clientRequestId);
 
-  const menu = new Map<string, Record<string, unknown>>();
-  for (const it of getCachedMenuItems().items) menu.set(String(it.id), it);
+  const menu = menuById();
 
   const rates = await getTaxRate();
   const lines: PricedLine[] = [];
@@ -82,20 +82,7 @@ export async function placeOrder(payload: PlaceOrderPayload): Promise<PlaceOrder
     const qty = Math.floor(Number(l.quantity));
     if (!Number.isFinite(qty) || qty < 1 || qty > 99) throw new Error(`Invalid quantity for "${String(m.name)}".`);
     const unit = Number(m.price);
-    // The item's own tax replaces the category rate; older items without one fall back to it.
-    const itemRate =
-      m.tax_rate_percent !== null && m.tax_rate_percent !== undefined && Number.isFinite(Number(m.tax_rate_percent))
-        ? { name: String(m.tax_name ?? 'GST'), ratePercent: Number(m.tax_rate_percent) }
-        : null;
-    const rate = itemRate ?? (m.category_id ? rates.byCategory[String(m.category_id)] : undefined) ?? rates.defaultRate;
-    lines.push({
-      priceIncludesTax: itemRate !== null && m.price_includes_tax === true,
-      unitPrice: unit,
-      quantity: qty,
-      containerPercent: Number(m.container_charge ?? 0) || 0,
-      taxName: rate.name,
-      taxPercent: rate.ratePercent,
-    });
+    lines.push(pricedLine(m, qty, rates));
     newLines.push({
       menuItemId: l.menuItemId,
       unitPrice: unit,
@@ -112,7 +99,7 @@ export async function placeOrder(payload: PlaceOrderPayload): Promise<PlaceOrder
   const d = hasDiscount && wanted ? applyDiscount(totals, { mode: wanted.mode, value: wanted.value }) : null;
 
   const req: PosOrderRequest = {
-    orderType: isDineIn ? 'dine_in' : 'takeaway',
+    orderType: isDineIn ? DINE_IN_ORDER_TYPE : PICK_UP_ORDER_TYPE,
     tableId: isDineIn ? (payload.tableId as string) : null,
     items: newLines,
     customerName: payload.customerName?.trim() || null,
@@ -242,5 +229,19 @@ function posKot(job: QueueJob<unknown>): FoodOrder {
 
 registerOrderRunner('pos', sendPosOrder, posKot, (job) => {
   const req = job.payload as PosOrderRequest;
-  return { orderType: req.orderType, tableId: req.tableId };
+  return { 
+    orderType: req.orderType, 
+    tableId: req.tableId,
+    tableNumber: req.tableNumber ?? null,
+    tableFloor: req.tableFloor ?? null,
+    customerName: req.customerName,
+    customerPhone: req.customerPhone,
+    notes: req.notes,
+    items: req.items.map((l) => ({ menuItemId: l.menuItemId, quantity: l.quantity, note: l.note ?? null })),
+    totals: {
+      ...req.totals,
+      discountAmount: req.discountAmount ?? 0,
+      total: req.discountedTotal ?? req.totals.total,
+    },
+   };
 });

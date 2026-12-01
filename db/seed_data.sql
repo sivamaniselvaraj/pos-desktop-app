@@ -257,3 +257,7 @@ begin
     perform seed_kot_workflow(o.id);
   end loop;
 end $$;
+
+insert into app_menus (code, label, icon, sort_order, required_permission) values
+  ('order-sync', 'Order Sync', 'refresh', 47, 'orders.place')
+on conflict (code) do nothing;

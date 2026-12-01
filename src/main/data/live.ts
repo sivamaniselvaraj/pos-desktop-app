@@ -118,11 +118,9 @@ export const LOCAL_WRITES: Record<string, Record<string, LiveChangeScope[]>> = {
     setOrderDiscount: ['orders'],
   },
   orderEntry: {
-    placeDineInOrder: ['orders', 'tables'],
-    placePickupOrder: ['orders'],
+    placeOrderOnce: ['orders', 'tables'],
   },
   remoteOrders: {
-    placeOrderAs: ['orders', 'tables'],
     markItemServed: ['orders'],
   },
   kots: {
@@ -135,7 +133,7 @@ export const LOCAL_WRITES: Record<string, Record<string, LiveChangeScope[]>> = {
     savePayment: ['orders', 'tables'],
     insert: ['tables'],
     update: ['tables'],
-    remove: ['tables'],
+    setActive: ['tables'],
     setStatus: ['tables'],
   },
 };
@@ -146,6 +144,14 @@ const localListeners = new Set<(scopes: LiveChangeScope[]) => void>();
 export function onLocalWrite(cb: (scopes: LiveChangeScope[]) => void): () => void {
   localListeners.add(cb);
   return () => localListeners.delete(cb);
+}
+
+/**
+ * Tells the screens about a change on this computer that is not a db.* write:
+ * an order joining or leaving the order queue (sync/orderQueue.ts).
+ */
+export function announceLocalChange(scopes: LiveChangeScope[]): void {
+  announce(scopes);
 }
 
 function announce(scopes: LiveChangeScope[]): void {

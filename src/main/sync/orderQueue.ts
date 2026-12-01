@@ -15,7 +15,9 @@
 import { app, type BrowserWindow } from 'electron';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import { offline } from '../data';
+import { db, offline, announceLocalChange } from '../data';
+import { estimateTotals } from '../orderPricing';
+import type { PendingOrder } from './pendingOrdersCore';
 import { getCachedMenuItems } from '../menuCache';
 import { allocateOfflineRefs } from './offlineNumbers';
 import { printQueue } from '../printQueueManager';
@@ -47,8 +49,25 @@ export interface QueueRunResult {
 type Runner = (job: QueueJob<unknown>) => Promise<QueueRunResult>;
 /** Builds the KOT of a queued request from what is saved with it (menu names from the menu cache). */
 type KotBuilder = (job: QueueJob<unknown>) => FoodOrder;
+
+/**
+ * What a queued request is: its order type and table (for its temporary
+ * numbers), and what the screens show of it while it waits (listPendingOrders).
+ * Without totals they are estimated from the menu cache.
+ */
+export interface JobDetails {
+  orderType: 'dine_in' | 'pickup' | 'takeaway';
+  tableId: string | null;
+  tableNumber: string | null;
+  tableFloor: string | null;
+  customerName: string | null;
+  customerPhone: string | null;
+  notes: string | null;
+  items: { menuItemId: string; quantity: number; note: string | null }[];
+  totals?: { subtotal: number; tax: number; containerCharge: number; total: number; discountAmount: number };
+}
 /** The order type and table of a queued request (for its temporary numbers). */
-type JobInfo = (job: QueueJob<unknown>) => { orderType: 'dine_in' | 'pickup' | 'takeaway'; tableId: string | null };
+type JobInfo = (job: QueueJob<unknown>) => JobDetails;
 const runners = new Map<QueueJobKind, Runner>();
 const kotBuilders = new Map<QueueJobKind, KotBuilder>();
 const jobInfos = new Map<QueueJobKind, JobInfo>();
@@ -174,7 +193,12 @@ function getQueue(): OrderQueue<unknown, QueueRunResult> {
       },
       classify: (err) =>
         err && typeof err === 'object' && (err as { final?: boolean }).final === true ? 'fail' : classifyOrderError(err),
-      onChange: (status) => send(IpcChannels.ORDER_QUEUE_STATUS, status),
+      // Offline: nothing is sent and no try counted; the reconnect (startOrderQueue) sends at once.
+      isOnline: () => !offline.monitor.isOffline(),
+      onChange: (status) => {
+        send(IpcChannels.ORDER_QUEUE_STATUS, status);
+        announceIfQueuedOrdersChanged(status);
+      },
       onDone: (job, result, waited) => {
         recordSync(job, 'placed', result.event, null);
         if (!waited) {
@@ -195,6 +219,73 @@ function getQueue(): OrderQueue<unknown, QueueRunResult> {
     });
   }
   return queue;
+}
+
+/**
+ * The Orders list, the Dashboard and the KDS board show the queued orders
+ * (listPendingOrders), so they reload when an order joins or leaves the queue
+ * or changes state (docs/ORDER_QUEUE.md "Queued orders on the screens").
+ */
+let lastQueuedKey = '';
+function announceIfQueuedOrdersChanged(status: OrderQueueStatus): void {
+  const key = status.jobs
+    .map((j) => `${j.id}:${j.state === 'sending' ? 'retrying' : j.state}:${j.waitingForConnection}:${j.ref}:${j.offlineInvoiceRef ?? ''}`)
+    .join('|');
+  if (key === lastQueuedKey) return;
+  lastQueuedKey = key;
+  announceLocalChange(['orders', 'tables']);
+}
+
+/**
+ * The orders still in this computer's queue, as the screens show them before
+ * they reach the database: names from the menu cache, totals from the
+ * request (New order) or estimated (phones). Oldest first.
+ */
+export async function listPendingOrders(): Promise<PendingOrder[]> {
+  if (!queue || queue.size === 0) return [];
+  const q = queue;
+  const views = new Map(q.status().jobs.map((v) => [v.id, v]));
+  const names = new Map<string, string>();
+  for (const it of getCachedMenuItems().items) if (typeof it.name === 'string') names.set(String(it.id), it.name);
+  let rates: Awaited<ReturnType<typeof db.orderEntry.getTaxRates>> | null = null;
+  const out: PendingOrder[] = [];
+  for (const job of q.list()) {
+    const v = views.get(job.id);
+    const d = jobInfos.get(job.kind)?.(job);
+    if (!v || !d) continue;
+    let totals = d.totals;
+    if (!totals) {
+      try {
+        rates ??= await db.orderEntry.getTaxRates();
+        totals = { ...estimateTotals(d.items, d.orderType === 'pickup', rates), discountAmount: 0 };
+      } catch {
+        totals = { subtotal: 0, tax: 0, containerCharge: 0, total: 0, discountAmount: 0 };
+      }
+    }
+    out.push({
+      requestId: job.id,
+      kind: job.kind,
+      createdAt: job.createdAt,
+      state: v.state,
+      waitingForConnection: v.waitingForConnection,
+      ref: v.ref,
+      invoiceRef: v.offlineInvoiceRef,
+      orderType: d.orderType,
+      tableId: d.tableId,
+      tableNumber: d.tableNumber,
+      tableFloor: d.tableFloor,
+      customerName: d.customerName,
+      customerPhone: d.customerPhone,
+      notes: d.notes,
+      items: d.items.map((i) => ({ ...i, name: names.get(i.menuItemId) ?? 'Item' })),
+      subtotal: totals.subtotal,
+      tax: totals.tax,
+      containerCharge: totals.containerCharge,
+      discountAmount: totals.discountAmount,
+      total: totals.total,
+    });
+  }
+  return out;
 }
 
 /** Call once at start-up, after the window exists. Sends what an earlier run left in the queue. */

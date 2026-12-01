@@ -11,8 +11,15 @@
  *    because the database keeps the id with the order. Submitting the same id
  *    again while it is queued joins the queued request instead of adding one.
  *  - Retries: a network problem, a timeout or a signed-out desktop is retried
- *    with a growing wait (2 s up to 30 s), for up to MAX_AGE_MS (2 hours). A refusal from
- *    the database (item off, table inactive, not allowed) is final.
+ *    with a growing wait (5 s, 10 s, 20 s, 40 s, then every 60 s), for up to
+ *    MAX_AGE_MS (2 hours). A refusal from the database (item off, table
+ *    inactive, not allowed) is final.
+ *  - Connection first: while the computer is offline (deps.isOnline) nothing
+ *    is sent and no try is counted; the request waits for the connection and
+ *    the queue looks again every OFFLINE_RECHECK_MS (60 s). When the
+ *    connection comes back (kick) or on Sync now it is sent at once.
+ *  - An order whose KOT already printed here never stops trying by itself:
+ *    the kitchen is cooking it, so it must reach the database.
  *  - A final failure nobody is waiting for (the screen gave up waiting, or the
  *    app restarted) stays in the list as "failed" until someone retries or
  *    dismisses it, so no order disappears without anyone seeing it.
@@ -46,6 +53,8 @@ export interface QueueJob<P = unknown> {
   /** Temporary numbers given while it waited offline ("off-118", "off-2026-11-30-00043"); the final ones come when it is placed. */
   offlineOrderRef?: string;
   offlineInvoiceRef?: string;
+  /** Not sent because the computer is offline: it goes as soon as the connection is back. */
+  waitingForConnection?: boolean;
 }
 
 /** Temporary numbers for a queued order (offlineNumbers.ts). */
@@ -84,6 +93,10 @@ export interface QueueDeps<P, R> {
   maxAgeMs?: number;
   /** Wait before the next try (default backoffMs). */
   backoff?: (attempts: number) => number;
+  /** False while the computer is offline: nothing is sent and no try is counted. Default: always online. */
+  isOnline?: () => boolean;
+  /** How often a request waiting for the connection looks again (default OFFLINE_RECHECK_MS). */
+  offlineRecheckMs?: number;
   log?: (msg: string) => void;
   /** Timers, replaceable in tests. */
   setTimer?: (fn: () => void, ms: number) => unknown;
@@ -96,9 +109,13 @@ export const MAX_AGE_MS = 2 * 60 * 60 * 1000;
 const RECENT_KEEP = 50;
 const RECENT_MS = 10 * 60 * 1000;
 
-/** 2 s, 4 s, 8 s, 16 s, then every 30 s. */
+/** While offline the queue looks at the connection again this often (a reconnect sends at once anyway). */
+export const OFFLINE_RECHECK_MS = 60_000;
+export const WAITING_FOR_CONNECTION = 'Waiting for the connection.';
+
+/** 5 s, 10 s, 20 s, 40 s, then every 60 s. */
 export function backoffMs(attempts: number): number {
-  return Math.min(30_000, 2000 * 2 ** Math.max(0, attempts - 1));
+  return Math.min(60_000, 5000 * 2 ** Math.max(0, attempts - 1));
 }
 
 export const TIMEOUT_MESSAGE = 'The database did not answer in time.';
@@ -319,7 +336,7 @@ export class OrderQueue<P, R> {
   kick(): void {
     let changed = false;
     for (const j of this.jobs) {
-      if (j.state === 'retrying' && j.nextAttemptAt) {
+      if (j.state === 'retrying' && (j.nextAttemptAt || j.waitingForConnection)) {
         j.nextAttemptAt = null;
         changed = true;
       }
@@ -445,9 +462,21 @@ export class OrderQueue<P, R> {
       this.schedule(due - now);
       return;
     }
-    if (now - Date.parse(job.retriedAt ?? job.createdAt) > (this.deps.maxAgeMs ?? MAX_AGE_MS)) {
+    if (!job.kotPrinted && now - Date.parse(job.retriedAt ?? job.createdAt) > (this.deps.maxAgeMs ?? MAX_AGE_MS)) {
       this.finishFailed(job, 'Not sent for 2 hours, so it stopped trying by itself. Check the Orders list, then try again from Order sync.');
       this.schedule(0);
+      return;
+    }
+
+    if (this.deps.isOnline && !this.deps.isOnline()) {
+      // Offline: do not try (no try counted), look again later or when the connection is back.
+      const wait = this.deps.offlineRecheckMs ?? OFFLINE_RECHECK_MS;
+      job.state = 'retrying';
+      job.waitingForConnection = true;
+      job.lastError = WAITING_FOR_CONNECTION;
+      job.nextAttemptAt = new Date(now + wait).toISOString();
+      this.persist();
+      this.schedule(wait);
       return;
     }
 
@@ -455,6 +484,7 @@ export class OrderQueue<P, R> {
     job.state = 'sending';
     job.attempts += 1;
     job.nextAttemptAt = null;
+    job.waitingForConnection = false;
     this.persist();
     try {
       const result = await withTimeout(this.deps.run(job), this.deps.attemptTimeoutMs ?? ATTEMPT_TIMEOUT_MS);
@@ -532,5 +562,6 @@ function view<P>(j: QueueJob<P>, now: number): OrderQueueJobView {
     offlineOrderRef: j.offlineOrderRef ?? null,
     offlineInvoiceRef: j.offlineInvoiceRef ?? null,
     kotPrinted: j.kotPrinted === true,
+    waitingForConnection: j.state === 'retrying' && j.waitingForConnection === true,
   };
 }

@@ -1,4 +1,6 @@
-import { db } from '../data';
+import { db, offline } from '../data';
+import { listPendingOrders } from '../sync/orderQueue';
+import { withPendingTables, withPendingTakeaway } from '../sync/pendingOrdersCore';
 import { config } from '../config';
 import { noteTableCards } from '../sync/offlineNumbers';
 import { orderManager } from '../orderManager';
@@ -31,7 +33,8 @@ function requireOutletId(): string {
 export async function listTables(): Promise<TableCard[]> {
   const cards = await db.tables.listCards();
   noteTableCards(cards); // running bills and the newest invoice, for temporary numbers offline (docs/ORDER_QUEUE.md)
-  return cards;
+  // Orders still in this computer's queue show on their tables, marked not synced (docs/ORDER_QUEUE.md).
+  return withPendingTables(cards, await listPendingOrders());
 }
 
 export function savePayment(payload: SavePaymentPayload): Promise<void> {
@@ -49,12 +52,16 @@ const ACTIVE_TAKEAWAY_SCAN = 200;
  * so no new database function is needed. The customer read is best-effort: the cards still show without it.
  */
 export async function listActiveTakeaway(): Promise<ActiveTakeawayList> {
-  const result = await db.orderAdmin.listOrders(requireOutletId(), {
-    status: 'active',
-    page: 1,
-    pageSize: ACTIVE_TAKEAWAY_SCAN,
-  });
-  const rows = result.rows.filter((r) => r.orderType !== DINE_IN_ORDER_TYPE);
+  const outletId = requireOutletId();
+  let result: Awaited<ReturnType<typeof db.orderAdmin.listOrders>>;
+  try {
+    result = await db.orderAdmin.listOrders(outletId, { status: 'active', page: 1, pageSize: ACTIVE_TAKEAWAY_SCAN });
+  } catch (err) {
+    // Offline with no saved copy yet: still show the queued orders.
+    if (!offline.monitor.isOffline() || (await listPendingOrders()).length === 0) throw err;
+    result = { rows: [], totalRows: 0 };
+  }
+  const rows = result.rows.filter((r) => r.orderType !== 'dine-in');
   let customers = new Map<
     string,
     { orderNumber: number; customerName: string | null; customerPhone: string | null }
@@ -80,7 +87,8 @@ export async function listActiveTakeaway(): Promise<ActiveTakeawayList> {
     })
     .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
   return {
-    orders,
+    // Takeaway orders still in this computer's queue, marked not synced (docs/ORDER_QUEUE.md).
+    orders: withPendingTakeaway(orders, await listPendingOrders()),
     truncated:
       result.rows.length >= ACTIVE_TAKEAWAY_SCAN && result.totalRows > ACTIVE_TAKEAWAY_SCAN,
   };

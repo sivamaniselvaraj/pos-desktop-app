@@ -583,6 +583,40 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
               ) : (
                 rows.map((r) => {
                   const grouped = r.orderCount > 1;
+                  // A queued order (docs/ORDER_QUEUE.md): saved on this computer, not in the database yet. Read-only.
+                  const pending = r.pendingSync;
+                  if (pending) {
+                    return (
+                      <tr key={r.orderId} className={styles.pendingRow}>
+                        <td className={styles.orderIdCell}>
+                          {r.orderType === DINE_IN_ORDER_TYPE ? `Table ${r.tableNumber ?? '—'}` : pending.ref}
+                        </td>
+                        <td>{pending.invoiceRef ?? '—'}</td>
+                        <td>{r.orderType}</td>
+                        <td>
+                          <span className={`${styles.sourceBadge} ${r.orderSource === 'mobile' ? styles.sourceMobile : styles.sourcePos}`}>
+                            {r.orderSource === 'mobile' ? 'Mobile' : 'POS'}
+                          </span>
+                        </td>
+                        <td>{new Date(r.createdAt).toLocaleString('en-IN', {day:'2-digit', month: '2-digit', year:'2-digit', hour:'2-digit', minute:'2-digit', hour12:true})}</td>
+                        <td>{r.itemCount}</td>
+                        <td>{r.discountAmount > 0 ? `− ${formatCurrency(r.discountAmount)}` : '—'}</td>
+                        <td title="Estimate: the database works out the final total when the order is synced">≈ {formatCurrency(r.totalAmount)}</td>
+                        <td colSpan={3}>
+                          <span
+                            className={styles.pendingBadge}
+                            title="Saved on this computer and not in the database yet. Print, edit, complete and cancel work once it is synced. See Order sync."
+                          >
+                            {pending.state === 'failed'
+                              ? `Not placed · ${pending.ref}`
+                              : pending.waitingForConnection
+                                ? `Not synced · offline · ${pending.ref}`
+                                : `Not synced yet · ${pending.ref}`}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  }
                   return (
                     <tr key={r.invoiceNumber ?? r.orderId}>
                       <td className={styles.orderIdCell}>
