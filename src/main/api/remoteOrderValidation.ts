@@ -1,6 +1,6 @@
 import type { RemoteOrderRequest } from '../../shared/types';
 import { DINE_IN_ORDER_TYPE } from '../../shared/types';
-
+import { ITEM_NOTE_MAX, cleanItemNote } from '../../shared/itemNote';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -63,6 +63,9 @@ export function validateRemoteOrder(body: unknown): RemoteOrderRequest {
     }
     if (seen.has(i.menuItemId)) throw new BadRemoteOrder('List each item once and use its quantity.');
     seen.add(i.menuItemId);
+    if (i.note !== undefined && i.note !== null && (typeof i.note !== 'string' || i.note.length > ITEM_NOTE_MAX)) {
+      throw new BadRemoteOrder(`An item note must be text of at most ${ITEM_NOTE_MAX} characters.`);
+    }
   }
   for (const [k, max] of [['customerName', 100], ['customerPhone', 30], ['notes', 500]] as const) {
     const v = b[k];
@@ -70,6 +73,13 @@ export function validateRemoteOrder(body: unknown): RemoteOrderRequest {
       throw new BadRemoteOrder(`${k} must be text of at most ${max} characters.`);
     }
   }
-  return b as RemoteOrderRequest;
+  // Each item keeps only its id, quantity and cleaned note (line breaks become spaces).
+  return {
+    ...(b as RemoteOrderRequest),
+    items: b.items.map((i) => {
+      const note = cleanItemNote(i.note);
+      return { menuItemId: i.menuItemId, quantity: i.quantity, ...(note ? { note } : {}) };
+    }),
+  };
 }
 

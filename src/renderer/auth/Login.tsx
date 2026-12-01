@@ -3,6 +3,7 @@ import { skipAppStartTiming } from '../lib/timing';
 import { AppLogo } from '../components/AppLogo';
 import { Icon } from '../components/Icon';
 import { useAuth } from './AuthContext';
+import shared from '../styles/shared.module.css';
 import styles from './styles/Login.module.css';
 
 interface Props {
@@ -37,15 +38,15 @@ export function Login({ onOpenSetup }: Props = {}) {
   return (
     <div className={styles.screen}>
       <form className={styles.card} onSubmit={handleSubmit}>
-        <div className={styles.brand}>
+        <div className={shared.entryBrand}>
           <AppLogo size={40} />
-          <span className={styles.brandText}>Virunthagam</span>
+          <span className={shared.entryBrandText}>Virunthagam</span>
         </div>
 
-        <h1 className={styles.heading}>Sign in</h1>
-        <p className={styles.sub}>Authorized staff only</p>
+        <h1 className={shared.entryHeading}>Sign in</h1>
+        <p className={shared.entrySub}>Authorized staff only</p>
 
-        <label className={styles.field}>
+        <label className={shared.entryField}>
           <span>Email</span>
           <input
             type="email"
@@ -58,7 +59,7 @@ export function Login({ onOpenSetup }: Props = {}) {
           />
         </label>
 
-        <label className={styles.field}>
+        <label className={shared.entryField}>
           <span>Password</span>
           <input
             type="password"
@@ -71,15 +72,15 @@ export function Login({ onOpenSetup }: Props = {}) {
         </label>
 
         {error && (
-          <div className={styles.error}>
+          <div className={shared.entryError}>
             <Icon name="error" size={16} />
             {error}
           </div>
         )}
 
-        <button type="submit" className={styles.submit} disabled={submitting}>
+        <button type="submit" className={shared.entrySubmit} disabled={submitting}>
           {submitting ? (
-            <Icon name="spinner" size={18} className={styles.spin} />
+            <Icon name="spinner" size={18} className={shared.entrySpin} />
           ) : (
             <Icon name="lock" size={16} />
           )}

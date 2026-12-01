@@ -278,9 +278,9 @@ export function UserManagement() {
           <option value="active">Active</option>
           <option value="inactive">Inactive</option>
         </select>
-        <div className={styles.actionButtons}>
+        <div className={shared.rowActions}>
           {canAddUser && (
-            <button className={styles.addBtn} onClick={openCreate}>
+            <button className={shared.addBtn} onClick={openCreate}>
               <Icon name="plus" size={16} />
               Add User
             </button>
@@ -288,7 +288,6 @@ export function UserManagement() {
         </div>
       </div>
 
-      <Toast message={message} />
       {error && <p className={shared.errorBox}>{error}</p>}
       {loading && <p className={shared.pageMuted}>Loading users…</p>}
 

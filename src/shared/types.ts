@@ -178,7 +178,7 @@ export interface RemoteOrderRequest {
   orderType: 'dine_in' | 'takeaway';
   /** Required for dine-in: the table's id from GET /api/tables. */
   tableId?: string;
-  items: OrderItem[];
+  items: { menuItemId: string; quantity: number; note?: string }[];
   customerName?: string;
   customerPhone?: string;
   notes?: string;
@@ -404,9 +404,9 @@ export interface OrderDetailItem {
  * entered fresh for EVERY edit/delete/cancel and verified server-side inside
  * the RPC. Never stored or cached by the app.
  */
+/** Edit / remove / cancel approval (docs/APPROVAL_PIN.md): an editor's PIN, 4 to 6 digits. */
 export interface EditorApproval {
-  username: string;
-  password: string;
+  pin: string;
 }
 
 export interface EditOrderItemPayload {

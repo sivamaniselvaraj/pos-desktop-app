@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { EditorApproval } from '@shared/types';
+import shared from '../styles/shared.module.css';
 import styles from '../styles/ApprovalModal.module.css';
 
 export interface ApprovalModalProps {
@@ -10,31 +11,36 @@ export interface ApprovalModalProps {
   onCancel: () => void;
 }
 
+const MAX = 6;
+
 /**
- * Second-factor prompt shown for EVERY edit / remove / cancel. The editor's
- * username + password are verified server-side inside the RPC; this component
- * only collects them and is never trusted to decide anything. Credentials live
- * in component state only and are discarded when the modal unmounts.
+ * Editor approval for EVERY edit / remove / cancel (docs/APPROVAL_PIN.md):
+ * the editor types their approval PIN (4 to 6 digits, set by an admin in
+ * User management). The database checks it
+ * inside the same call as the change and records which editor approved; this
+ * component only collects it and is never trusted to decide anything. The
+ * PIN lives in component state only and is discarded when the modal closes.
  */
 export function ApprovalModal({ action, onSubmit, onCancel }: ApprovalModalProps) {
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
+  const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const type = (value: string) => setPin(value.replace(/\D/g, '').slice(0, MAX));
+
   async function submit() {
     if (busy) return;
-    if (!username.trim() || !password) {
-      setError('Editor username and password are required');
+    if (pin.length < 4) {
+      setError('Enter the editor’s approval PIN (4 to 6 digits)');
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      await onSubmit({ username: username.trim(), password });
+      await onSubmit({ pin });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Approval failed');
-      setPassword('');
+      setPin('');
       setBusy(false);
     }
     // On success the parent unmounts this modal.
@@ -51,29 +57,31 @@ export function ApprovalModal({ action, onSubmit, onCancel }: ApprovalModalProps
         }}
         autoComplete="off"
       >
-        <h3>Editor approval required</h3>
-        <p className={styles.muted}>{action}. An editor must approve this change.</p>
+        <h3>Editor approval</h3>
+        <p className={styles.muted}>{action}. An editor enters their approval PIN.</p>
 
         <label className={styles.label}>
-          Editor username (email)
+          Approval PIN
           <input
-            type="text"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
+            className={styles.pinInput}
+            type="password"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={MAX}
+            value={pin}
+            onChange={(e) => {
+              setError(null);
+              type(e.target.value);
+            }}
             autoFocus
             autoComplete="off"
-            spellCheck={false}
+            aria-describedby="approval-pin-hint"
+            disabled={busy}
           />
         </label>
-        <label className={styles.label}>
-          Editor password
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="new-password"
-          />
-        </label>
+        <p id="approval-pin-hint" className={shared.fieldHint}>
+          No PIN yet? An admin sets it in User management.
+        </p>
 
         {error && <p className={styles.error}>{error}</p>}
 
@@ -81,7 +89,7 @@ export function ApprovalModal({ action, onSubmit, onCancel }: ApprovalModalProps
           <button type="button" className={styles.cancelBtn} onClick={onCancel} disabled={busy}>
             Cancel
           </button>
-          <button type="submit" className={styles.approveBtn} disabled={busy}>
+          <button type="submit" className={styles.approveBtn} disabled={busy || pin.length < 4}>
             {busy ? 'Verifying…' : 'Approve'}
           </button>
         </div>

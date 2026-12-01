@@ -1,11 +1,6 @@
 .screen {
   composes: entryScreen from '../../styles/shared.module.css';
   height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: linear-gradient(135deg, #1f2937 0%, #111827 100%);
-  padding: 20px;
 }
 
 .card {

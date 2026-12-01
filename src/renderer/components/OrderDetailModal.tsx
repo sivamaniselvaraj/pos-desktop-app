@@ -145,7 +145,7 @@ export function OrderDetailModal({
     reason: string;
   } | null>(null);
   // Pending change awaiting editor approval. The callbacks must THROW on
-  // failure (e.g. wrong editor password) so ApprovalModal can show the error
+  // failure (e.g. wrong approval PIN) so ApprovalModal can show the error
   // and let the editor retry; resolve on success.
   const [pending, setPending] = useState<{
     action: string;

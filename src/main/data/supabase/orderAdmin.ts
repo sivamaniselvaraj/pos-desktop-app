@@ -27,7 +27,7 @@ function mapListRow(row: Record<string, unknown>): OrderListRow {
 
 /**
  * The write functions return jsonb: {ok:true} on success or {ok:false,error}
- * when the editor credentials are rejected (returned rather than raised so the
+ * when the approval PIN is rejected (returned rather than raised so the
  * failed-attempt log row used for lockout survives the transaction).
  * Authorization failures still raise and arrive as `error`.
  */
@@ -36,11 +36,17 @@ function unwrapApprovalResult(data: unknown): void {
   if (d && d.ok === false) throw new Error(d.error ?? 'Approval failed');
 }
 
+/** The editor's approval PIN (docs/APPROVAL_PIN.md); checked by the database in the same transaction. */
 function approvalParams(approval: EditorApproval | undefined) {
-  return {
-    p_editor_username: (approval?.username ?? '').trim(),
-    p_editor_password: approval?.password ?? '',
-  };
+  return { p_editor_pin: (approval?.pin ?? '').trim() };
+}
+
+/** A database without db/migrations/approval_pin.sql has no p_editor_pin. */
+function approvalError(message: string): Error {
+  if (/p_editor_pin|could not find the function|function .* does not exist/i.test(message)) {
+    return new Error('Approval PIN is not set up in the database yet. Ask your admin to run the approval PIN update.');
+  }
+  return new Error(message);
 }
 
 export const orderAdmin: OrderAdminRepository = {
@@ -174,7 +180,7 @@ export const orderAdmin: OrderAdminRepository = {
       p_reason: a.reason,
       ...approvalParams(a.approval),
     });
-    if (error) throw new Error(error.message);
+    if (error) throw approvalError(error.message);
     unwrapApprovalResult(data);
   },
 
@@ -185,7 +191,7 @@ export const orderAdmin: OrderAdminRepository = {
       p_reason: a.reason,
       ...approvalParams(a.approval),
     });
-    if (error) throw new Error(error.message);
+    if (error) throw approvalError(error.message);
     unwrapApprovalResult(data);
   },
 
@@ -196,7 +202,7 @@ export const orderAdmin: OrderAdminRepository = {
       p_reason: a.reason,
       ...approvalParams(a.approval),
     });
-    if (error) throw new Error(error.message);
+    if (error) throw approvalError(error.message);
     unwrapApprovalResult(data);
   },
 
@@ -207,7 +213,7 @@ export const orderAdmin: OrderAdminRepository = {
       p_reason: a.reason,
       ...approvalParams(a.approval),
     });
-    if (error) throw new Error(error.message);
+    if (error) throw approvalError(error.message);
     unwrapApprovalResult(data);
   },
 
