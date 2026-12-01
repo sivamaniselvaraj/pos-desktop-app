@@ -8,7 +8,7 @@ import { History } from './pages/History';
 import { NewOrder } from './pages/NewOrder';
 import { TablesManagement } from './tables/TablesManagement';
 import { OrdersList } from './pages/OrdersList';
-import { KotBoardPage } from './kot/KotBoard';
+import { KotBoardPage } from './kot/KDSBoard';
 import { UnprintedKotsPage } from './kot/UnprintedKots';
 import { About } from './pages/About';
 import { Login } from './auth/Login';

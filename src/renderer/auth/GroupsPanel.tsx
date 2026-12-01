@@ -234,11 +234,11 @@ export function GroupsPanel({ users, onChanged, notify }: Props) {
                         ))}
                   </td> */}
                   <td>
-                    <div className={styles.actions}>
-                      <button className={styles.iconBtn} title="Edit" onClick={() => openEdit(g)}>
+                   <div className={shared.rowActions}>
+                      <button className={shared.iconBtn} title="Edit" onClick={() => openEdit(g)}>
                         <Icon name="edit" size={16} />
                       </button>
-                      <button className={styles.iconBtn} title="Delete" onClick={() => handleDelete(g)}>
+                      <button className={shared.iconBtn} title="Delete" onClick={() => handleDelete(g)}>
                         <Icon name="trash" size={16} />
                       </button>
                     </div>
@@ -251,12 +251,12 @@ export function GroupsPanel({ users, onChanged, notify }: Props) {
       )}
 
       {form && (
-        <div className={styles.modalOverlay} onClick={() => setForm(null)}>
+        <div className={shared.formOverlay} onClick={() => setForm(null)}>
           <div className={`${styles.modal} ${styles.groupModal}`} onClick={(e) => e.stopPropagation()}>
             <div className={styles.gmHead}>
               <h3>{form.id ? 'Edit Group' : 'Add Group'}</h3>
               <div className={styles.gmTop}>
-                <label className={styles.formLabel}>
+                <label className={shared.formField}>
                   Name
                   <input
                     type="text"
@@ -265,7 +265,7 @@ export function GroupsPanel({ users, onChanged, notify }: Props) {
                     onChange={(e) => setForm({ ...form, name: e.target.value })}
                   />
                 </label>
-                <label className={styles.formLabel}>
+                <label className={shared.formField}>
                   Description
                   <input
                     type="text"
@@ -415,7 +415,7 @@ export function GroupsPanel({ users, onChanged, notify }: Props) {
                         <b>{u.fullName || u.email}</b>
                         <i>{u.email}</i>
                       </span>
-                      <span className={`${styles.badge} ${styles['role_' + u.role]}`}>{u.role}</span>
+                      <span className={`${shared.badge} ${styles['role_' + u.role]}`}>{u.role}</span>
                       <input
                         type="checkbox"
                         checked={form.members.has(u.userId)}
@@ -429,11 +429,11 @@ export function GroupsPanel({ users, onChanged, notify }: Props) {
 
             <div className={styles.gmFoot}>
               <span>Changes apply when you save</span>
-              <div className={styles.modalActions} style={{ margin: 0 }}>
-                <button className={styles.cancelBtn} onClick={() => setForm(null)} disabled={saving}>
+              <div className={shared.formActions} style={{ margin: 0 }}>
+                <button className={shared.formCancel} onClick={() => setForm(null)} disabled={saving}>
                   Cancel
                 </button>
-                <button className={styles.saveBtn} onClick={handleSave} disabled={saving}>
+                <button className={shared.formSave} onClick={handleSave} disabled={saving}>
                   {saving ? 'Saving…' : 'Save Group'}
                 </button>
               </div>

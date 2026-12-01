@@ -12,7 +12,7 @@ import type {
   ServerStatus,
 } from '../../shared/types';
 import { formatDateTime } from '../lib/format';
-import { KotWorkflow } from '../kot/KotWorkflow';
+import { KotWorkflow } from './KotWorkflow';
 import { DiscountSettings } from './DiscountSettings';
 import { TaxRates } from './TaxRatesSettings';
 import { AppearanceSettings } from './AppearanceSettings';
