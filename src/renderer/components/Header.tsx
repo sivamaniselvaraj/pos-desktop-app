@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon';
 import { AlertBell } from '../alerts/AlertBell';
+import { OrderQueueIndicator } from '../sync/OrderQueueIndicator';
 import type { DesktopAlert } from '@shared/alertTypes';
 import { useAuth } from '../auth/AuthContext';
 import type { ServerStatus } from '@shared/types';
@@ -17,6 +18,8 @@ interface HeaderProps {
   onRefresh: () => void;
   /** A click on an alert in the bell, or its Settings link (docs/DESKTOP_ALERTS.md). */
   onOpenAlert: (alert: DesktopAlert | 'settings') => void;
+  /** Opens the Order sync page, when this user has it. */
+  onOpenOrderSync?: () => void;
 }
 
 /**
@@ -37,7 +40,7 @@ function initials(name: string): string {
   return letters.toUpperCase();
 }
 
-export function Header({ server, offline, version, onRefresh, onOpenAlert }: HeaderProps) {
+export function Header({ server, offline, version, onRefresh, onOpenAlert, onOpenOrderSync }: HeaderProps) {
   const { user, signOut } = useAuth();
   const online = server?.running ?? false;
   const state = offline?.state ?? (server?.database === 'connected' ? 'online' : 'unknown');
@@ -132,6 +135,8 @@ export function Header({ server, offline, version, onRefresh, onOpenAlert }: Hea
             )}
           </div>
         </div>
+
+        <OrderQueueIndicator onOpenPage={onOpenOrderSync} />
 
         <AlertBell onOpen={onOpenAlert} />
 

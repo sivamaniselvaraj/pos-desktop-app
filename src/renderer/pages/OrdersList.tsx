@@ -769,7 +769,7 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
               : undefined
           }
           items={detailItems}
-          loadLog={() => window.api.getInvoiceActivityLog(detailOrder?.invoiceNumber!)}
+          loadLog={() => window.api.getOrdersActivityLog(detailOrder?.invoiceNumber!)}
           loading={detailLoading}
           editable={canEditItems}
           onClose={closeDetail}

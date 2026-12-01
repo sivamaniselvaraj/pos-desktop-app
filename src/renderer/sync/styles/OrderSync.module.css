@@ -1,0 +1,51 @@
+/* Order sync page (docs/ORDER_QUEUE.md). */
+.page { composes: page from '../../styles/shared.module.css'; }
+.header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
+.header h2 { margin: 0 0 4px; font-size: 22px; }
+.sub { margin: 0; font-size: 13px; color: var(--gray); max-width: 640px; }
+
+.primary { white-space: nowrap; flex-shrink: 0; display: flex; align-items: center; gap: 6px; padding: 9px 16px; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit; background: var(--primary); color: var(--on-brand); border: none; }
+.primary:hover:not(:disabled) { background: var(--primary-dark); }
+.primary:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 24px; }
+.tile { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.tileLabel { font-size: 12px; color: var(--gray); font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
+.tileValue { font-size: 20px; font-weight: 700; color: var(--dark); display: flex; align-items: center; gap: 8px; }
+.tileNote { font-size: 12px; color: var(--gray); }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--text-muted); flex-shrink: 0; }
+.ok { border-left: 4px solid var(--success); }
+.ok .dot { background: var(--success); }
+.bad { border-left: 4px solid var(--danger); }
+.bad .dot { background: var(--danger); }
+.wait { border-left: 4px solid var(--warning); }
+.wait .dot { background: var(--warning); }
+.ok .tileValue, .bad .tileValue, .wait .tileValue { font-size: 15px; }
+
+.sectionHead { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 26px; flex-wrap: wrap; }
+.sectionTitle { margin: 0 0 10px; font-size: 16px; }
+.sectionHead .sectionTitle { margin: 0; }
+.filters { display: flex; gap: 6px; margin-bottom: 10px; }
+.filter { background: #fff; border: 1px solid var(--border); color: var(--dark); border-radius: 16px; padding: 4px 12px; font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit; }
+.filterOn { background: var(--brand-soft); border-color: var(--brand-text); color: var(--brand-text); }
+
+.empty { composes: emptyBox from '../../styles/shared.module.css'; }
+.tableWrap { background: #fff; border: 1px solid var(--border); border-radius: 10px; overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table th { text-align: left; font-size: 12px; color: var(--gray); font-weight: 600; padding: 9px 12px; border-bottom: 1px solid var(--border); background: var(--light); white-space: nowrap; }
+.table td { padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.table tr:last-child td { border-bottom: 0; }
+.rowBad td { background: #fef2f2; }
+.ref { display: inline-block; padding: 1px 6px; border-radius: 4px; background: var(--dark); color: #fff; font-family: ui-monospace, monospace; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.muted { color: var(--gray); font-size: 12px; }
+.textOk { color: var(--brand-text); font-weight: 600; }
+.textBad { color: #b91c1c; font-weight: 600; }
+.errorText { color: #b91c1c; font-size: 12px; margin-top: 2px; max-width: 320px; }
+.chipOnline, .chipOffline { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11px; font-weight: 700; }
+.chipOnline { background: var(--brand-soft); color: var(--brand-text); }
+.chipOffline { background: #fff7ed; color: #b45309; }
+.actions { white-space: nowrap; text-align: right; }
+.actions .ghost + .ghost { margin-left: 6px; }
+.ghost { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit; background: #fff; color: var(--dark); border: 1px solid var(--border); }
+.ghost:hover:not(:disabled) { border-color: var(--brand-text); color: var(--brand-text); }
+.ghost:disabled { opacity: 0.55; cursor: not-allowed; }

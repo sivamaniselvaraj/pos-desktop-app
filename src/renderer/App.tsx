@@ -8,7 +8,7 @@ import { History } from './pages/History';
 import { NewOrder } from './pages/NewOrder';
 import { TablesManagement } from './tables/TablesManagement';
 import { OrdersList } from './pages/OrdersList';
-import { KotBoardPage } from './kot/KDSBoard';
+import { KDSBoardPage } from './kot/KDSBoard';
 import { UnprintedKotsPage } from './kot/UnprintedKots';
 import { About } from './pages/About';
 import { Login } from './auth/Login';
@@ -35,6 +35,10 @@ const UserManagement = lazy(() =>
 );
 const MenuItemsPage = lazy(() =>
   import('./pages/MenuItems').then((m) => ({ default: m.MenuItemsPage })),
+);
+
+const OrderSyncPage = lazy(() =>
+  import('./sync/OrderSync').then((m) => ({ default: m.OrderSyncPage })),
 );
 
 const pageLoading = <div style={{ padding: 24, color: 'var(--gray)' }}>Loading…</div>;
@@ -157,6 +161,7 @@ export default function App() {
           version={update?.currentVersion}
           onRefresh={handleRefresh}
           onOpenAlert={openAlert}
+          onOpenOrderSync={allowed.has('order-sync') ? () => go('order-sync') : undefined}
         />
         <OfflineBanner status={offline} />
         <KotAlertBanner onOpenUnprinted={allowed.has('unprinted-kots') ? () => go('unprinted-kots') : undefined} />
@@ -209,8 +214,9 @@ export default function App() {
               <NewOrder key={presetTable ?? 'none'} initialTableId={presetTable} initialOrderType={orderType}/>
             )}
             {current === 'menu-items' && <MenuItemsPage />}
-            {current === 'kot-board' && <KotBoardPage />}
+            {current === 'kot-board' && <KDSBoardPage />}
             {current === 'unprinted-kots' && <UnprintedKotsPage />}
+            {current === 'order-sync' && <OrderSyncPage />}
             {current === 'about' && <About update={update} />}
           </Suspense>
         </div>

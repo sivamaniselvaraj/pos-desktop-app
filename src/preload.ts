@@ -46,6 +46,7 @@ import type {
 import type { ConnectionSetupInput, ConnectionSetupResult, ConnectionSetupStatus } from './shared/connectionTypes';
 import type { LiveChange } from './shared/liveTypes';
 import type { OfflineStatus } from './shared/offlineTypes';
+import type { OrderQueueEvent, OrderQueueStatus, OrderSyncLog, OrderSyncNowResult } from './shared/orderQueueTypes';
 import type { AlertPush, AlertSnapshot, DesktopAlert } from './shared/alertTypes';
 import type { TimingSnapshot } from './shared/timingTypes';
 import type { MenuUploadLogBatch, MenuUploadPickResult, MenuUploadSummary } from './shared/menuUploadTypes';
@@ -156,8 +157,8 @@ const api: ElectronApi = {
       IpcChannels.GET_INVOICE_ORDER_DETAIL,
       invoiceNumber,
     ) as Promise<TableOrderDetail>,
-  getInvoiceActivityLog: (invoiceNumber) =>
-    ipcRenderer.invoke(IpcChannels.GET_INVOICE_ACTIVITY_LOG, invoiceNumber) as Promise<
+  getOrdersActivityLog: (invoiceNumber) =>
+    ipcRenderer.invoke(IpcChannels.GET_ORDERS_ACTIVITY_LOG, invoiceNumber) as Promise<
       OrderActivityLogEntry[]
     >,
   editOrderItem: (payload) =>
@@ -244,6 +245,15 @@ const api: ElectronApi = {
   deleteTaxRate: (id: string) => ipcRenderer.invoke(IpcChannels.DELETE_TAX_RATE, id) as Promise<void>,
   placeOrder: (payload) =>
     ipcRenderer.invoke(IpcChannels.PLACE_ORDER, payload) as Promise<PlaceOrderResult>,
+  getOrderQueue: () => ipcRenderer.invoke(IpcChannels.GET_ORDER_QUEUE) as Promise<OrderQueueStatus>,
+  onOrderQueue: (cb) => on<OrderQueueStatus>(IpcChannels.ORDER_QUEUE_STATUS, cb),
+  onOrderQueueEvent: (cb) => on<OrderQueueEvent>(IpcChannels.ORDER_QUEUE_EVENT, cb),
+  retryQueuedOrder: (id) => ipcRenderer.invoke(IpcChannels.RETRY_QUEUED_ORDER, id) as Promise<boolean>,
+  getOrderSyncLog: () => ipcRenderer.invoke(IpcChannels.GET_ORDER_SYNC_LOG) as Promise<OrderSyncLog>,
+  onOrderSyncLog: (cb) => on<OrderSyncLog>(IpcChannels.ORDER_SYNC_LOG, cb),
+  syncOrdersNow: () => ipcRenderer.invoke(IpcChannels.SYNC_ORDERS_NOW) as Promise<OrderSyncNowResult>,
+  printQueuedKot: (id) =>
+    ipcRenderer.invoke(IpcChannels.PRINT_QUEUED_KOT, id) as Promise<{ ok: boolean; message: string }>,
   saveManagedTable: (payload) =>
     ipcRenderer.invoke(IpcChannels.SAVE_MANAGED_TABLE, payload) as Promise<void>,
   setManagedTableStatus: (tableId, status) =>

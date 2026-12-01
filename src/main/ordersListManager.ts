@@ -112,7 +112,7 @@ export async function getInvoiceOrderDetail(
 }
 
 /** Invoice-grouped counterpart to getTableActivityLog — see getInvoiceOrderDetail above. */
-export async function getInvoiceActivityLog(invoiceNumber: string): Promise<OrderActivityLogEntry[]> {
+export async function getOrdersActivityLog(invoiceNumber: string): Promise<OrderActivityLogEntry[]> {
   const orders = await db.orderAdmin.listInvoiceOrders(invoiceNumber);
   const perOrder = await Promise.all(
     orders.map(async (o) =>

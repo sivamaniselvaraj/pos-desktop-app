@@ -49,7 +49,7 @@ import {
   listOrders,
   listActiveTakeaway,
   getInvoiceOrderDetail,
-  getInvoiceActivityLog,
+  getOrdersActivityLog,
   editOrderItem,
   deleteOrderItem,
   cancelOrderWithReason,
@@ -290,8 +290,8 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
   timedHandle(IpcChannels.GET_INVOICE_ORDER_DETAIL, (_e, invoiceNumber: string) =>
     getInvoiceOrderDetail(invoiceNumber),
   );
-  timedHandle(IpcChannels.GET_INVOICE_ACTIVITY_LOG, (_e, invoiceNumber: string) =>
-    getInvoiceActivityLog(invoiceNumber),
+  timedHandle(IpcChannels.GET_ORDERS_ACTIVITY_LOG, (_e, invoiceNumber: string) =>
+    getOrdersActivityLog(invoiceNumber),
   );
   timedHandle(IpcChannels.EDIT_ORDER_ITEM, (_e, payload: EditOrderItemPayload) =>
     editOrderItem(payload),

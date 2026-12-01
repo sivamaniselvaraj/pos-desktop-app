@@ -4,6 +4,7 @@
 import type { ConnectionSetupInput, ConnectionSetupResult, ConnectionSetupStatus } from './connectionTypes';
 import type { LiveChange } from './liveTypes';
 import type { OfflineStatus } from './offlineTypes';
+import type { OrderQueueEvent, OrderQueueStatus, OrderSyncLog, OrderSyncNowResult } from './orderQueueTypes';
 import type { AlertPush, AlertSettings, AlertSnapshot, DesktopAlert } from './alertTypes';
 import type { TimingSnapshot } from './timingTypes';
 import type {
@@ -142,8 +143,8 @@ export const IpcChannels = {
   LIST_ORDERS_LIVE: 'list-orders-live',
   LIST_ACTIVE_TAKEAWAY: 'list-active-takeaway',
   GET_INVOICE_ORDER_DETAIL: 'get-invoice-order-detail',
-  GET_INVOICE_ACTIVITY_LOG: 'get-invoice-activity-log',
   GET_INVOICE_ORDER_VIEW: 'get-invoice-order-view',
+  GET_ORDERS_ACTIVITY_LOG: 'get-orders-activity-log',
   EDIT_ORDER_ITEM: 'edit-order-item',
   DELETE_ORDER_ITEM: 'delete-order-item',
   CANCEL_INVOICE_WITH_REASON: 'cancel-invoice-with-reason',
@@ -320,7 +321,7 @@ export interface ElectronApi {
   
   /** Orders List's invoice-grouped row detail — every order sharing that invoice_number, via get_orders_by_invoice(). */
   getInvoiceOrderDetail(invoiceNumber: string): Promise<TableOrderDetail>;
-  getInvoiceActivityLog(invoiceNumber: string): Promise<OrderActivityLogEntry[]>;
+  getOrdersActivityLog(invoiceNumber: string): Promise<OrderActivityLogEntry[]>;
   editOrderItem(payload: EditOrderItemPayload): Promise<void>;
   deleteOrderItem(orderItemId: string, reason: string, approval: EditorApproval): Promise<void>;
   cancelOrderWithReason(orderId: string, reason: string, approval: EditorApproval): Promise<void>;
@@ -384,7 +385,25 @@ export interface ElectronApi {
   saveMenuItem(payload: SaveMenuItemPayload): Promise<MenuCacheSnapshot>;
   /** The whole row of one item (the list carries only some columns); for the Edit form. */
   getMenuItem(id: string): Promise<MenuItemRecord>;
+  /**
+   * Saves the order in the order queue and sends it (docs/ORDER_QUEUE.md). Answers with the placed
+   * order, or with `queued` when the database has not answered in time (it keeps going on its own).
+   */
   placeOrder(payload: PlaceOrderPayload): Promise<PlaceOrderResult>;
+  /** Order requests saved on this computer that have not reached the database yet. */
+  getOrderQueue(): Promise<OrderQueueStatus>;
+  onOrderQueue(cb: (status: OrderQueueStatus) => void): () => void;
+  /** A queued order the screen stopped waiting for was placed, or failed for good. */
+  onOrderQueueEvent(cb: (event: OrderQueueEvent) => void): () => void;
+  /** Sends a waiting or failed request now. */
+  retryQueuedOrder(id: string): Promise<boolean>;
+  /** Order sync page: requests that left the queue in the last 2 days, newest first. */
+  getOrderSyncLog(): Promise<OrderSyncLog>;
+  onOrderSyncLog(cb: (log: OrderSyncLog) => void): () => void;
+  /** Order sync page, Sync now: sends every waiting or failed order and reads this computer's copy again. */
+  syncOrdersNow(): Promise<OrderSyncNowResult>;
+  /** Prints the KOT of an order still waiting in the queue (it is then saved with its KOT printed). */
+  printQueuedKot(id: string): Promise<{ ok: boolean; message: string }>;
   saveManagedTable(payload: SaveManagedTablePayload): Promise<void>;
   /** Tables are never deleted: mark one inactive (or active again). docs/TABLE_ACTIVE.md */
   setManagedTableActive(tableId: string, active: boolean): Promise<void>;

@@ -1,0 +1,228 @@
+/* Header pill and list for the order queue (docs/ORDER_QUEUE.md). Status colours stay fixed; the rest uses the brand variables. */
+.wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sending {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+
+.failed {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+
+.mark {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.sending .mark {
+  animation: queuePulse 1.2s ease-in-out infinite;
+}
+
+@keyframes queuePulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.flash {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 61;
+  width: max-content;
+  max-width: 340px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+}
+
+.flashBad {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+
+.panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 60;
+  width: 340px;
+  max-height: 440px;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.12);
+  overflow: hidden;
+}
+
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+  color: var(--dark);
+}
+
+.hint {
+  font-size: 11px;
+  color: var(--gray);
+}
+
+.empty {
+  padding: 18px 14px;
+  font-size: 13px;
+  color: var(--gray);
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+}
+
+.item {
+  padding: 10px 14px;
+}
+
+.item + .item {
+  border-top: 1px solid var(--border);
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dark);
+}
+
+.time {
+  font-size: 11px;
+  color: var(--gray);
+}
+
+.state {
+  margin-top: 2px;
+  font-size: 12px;
+  color: #1d4ed8;
+}
+
+.stateBad {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.error {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--gray);
+  line-height: 1.35;
+}
+
+.actions {
+  display: flex;
+  gap: 14px;
+  margin-top: 6px;
+}
+
+.link {
+  border: 0;
+  background: none;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--brand-text);
+}
+
+.pageLink {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: none;
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--brand-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pageLink:hover {
+  background: var(--brand-softer);
+}
+
+/* Offline KOT (printed while the order waits). */
+.ref {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: var(--dark);
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+}
+
+.kotOk,
+.kotNo {
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.kotOk {
+  color: #047857;
+}
+
+.kotNo {
+  color: #b45309;
+}
+
+.kotErr {
+  padding: 8px 14px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
+}

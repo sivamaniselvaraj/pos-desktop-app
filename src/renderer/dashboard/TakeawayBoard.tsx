@@ -288,7 +288,7 @@ export function TakeawayBoard({
               : undefined
           }
           items={viewItems}
-          loadLog={() => window.api.getInvoiceActivityLog(viewing?.invoiceNumber!)}
+          loadLog={() => window.api.getOrdersActivityLog(viewing?.invoiceNumber!)}
           loading={viewLoading}
           editable={viewing?.status === 'open'}
           onClose={closeView}

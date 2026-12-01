@@ -678,7 +678,7 @@ export function Dashboard({
           orders={viewOrders}
           discounts={viewDiscounts}
           items={viewItems}
-          loadLog={() => window.api.getInvoiceActivityLog(viewingTable?.invoiceNumber!)}
+          loadLog={() => window.api.getOrdersActivityLog(viewingTable?.invoiceNumber!)}
           loading={viewLoading}
           editable
           onClose={closeView}

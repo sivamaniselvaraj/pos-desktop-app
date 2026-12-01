@@ -3,7 +3,7 @@ import { useScreenTiming } from '../lib/timing';
 import type { KotBoard as Board, KotCard, KotCardItem, KotStatus } from '@shared/types';
 import { DINE_IN_ORDER_TYPE } from '../../shared/types';
 import { useAuth } from '../auth/AuthContext';
-import styles from './styles/KotBoard.module.css';
+import styles from './styles/KDSBoard.module.css';
 import { useLiveChange } from '../live/useLiveChange';
 
 const DINE = '#1f6aa5';
@@ -60,7 +60,7 @@ function allLabel(next: KotStatus): string {
  * button; "Mark all" moves the dishes still at the card's step; ⋯ sends dishes back.
  * Cancelling is not done here: managers cancel on the Orders list.
  */
-export function KotBoardPage() {
+export function KDSBoardPage() {
   const { can, user } = useAuth();
   const canMove = can('kot.move');
   const [board, setBoard] = useState<Board | null>(null);
