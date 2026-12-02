@@ -602,6 +602,7 @@ create table if not exists public.order_items (
       status = any (
         array[
           'pending'::text,
+          'new'::text,
           'cancelled'::text,
           'confirmed'::text,
           'preparing'::text,
