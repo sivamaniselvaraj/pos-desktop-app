@@ -1,6 +1,9 @@
 import { db, offline } from '../data';
 import { listPendingOrders } from '../sync/orderQueue';
 import { withPendingTables, withPendingTakeaway } from '../sync/pendingOrdersCore';
+import { classifyOrderError } from '../sync/orderQueueCore';
+import { noteRowsForActions, queuedActions } from '../sync/orderActions';
+import { withActionsOnTables, withActionsOnTakeaway } from '../sync/orderActionsCore';
 import { config } from '../config';
 import { noteTableCards } from '../sync/offlineNumbers';
 import { orderManager } from '../orderManager';
@@ -34,7 +37,8 @@ export async function listTables(): Promise<TableCard[]> {
   const cards = await db.tables.listCards();
   noteTableCards(cards); // running bills and the newest invoice, for temporary numbers offline (docs/ORDER_QUEUE.md)
   // Orders still in this computer's queue show on their tables, marked not synced (docs/ORDER_QUEUE.md).
-  return withPendingTables(cards, await listPendingOrders());
+  // ...and bills completed offline show as printed bills waiting for payment.
+  return withActionsOnTables(withPendingTables(cards, await listPendingOrders()), queuedActions());
 }
 
 export function savePayment(payload: SavePaymentPayload): Promise<void> {
@@ -58,10 +62,10 @@ export async function listActiveTakeaway(): Promise<ActiveTakeawayList> {
     result = await db.orderAdmin.listOrders(outletId, { status: 'active', page: 1, pageSize: ACTIVE_TAKEAWAY_SCAN });
   } catch (err) {
     // Offline with no saved copy yet: still show the queued orders.
-    if (!offline.monitor.isOffline() || (await listPendingOrders()).length === 0) throw err;
+    if (!(offline.monitor.isOffline() || classifyOrderError(err) === 'retry') || (await listPendingOrders()).length === 0) throw err;
     result = { rows: [], totalRows: 0 };
   }
-  const rows = result.rows.filter((r) => r.orderType !== 'dine-in');
+  const rows = result.rows.filter((r) => r.orderType !== DINE_IN_ORDER_TYPE);
   let customers = new Map<
     string,
     { orderNumber: number; customerName: string | null; customerPhone: string | null }
@@ -86,9 +90,11 @@ export async function listActiveTakeaway(): Promise<ActiveTakeawayList> {
       };
     })
     .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+  // Takeaway orders still in this computer's queue, marked not synced, less those completed offline (docs/ORDER_QUEUE.md).
+  const shown = withActionsOnTakeaway(withPendingTakeaway(orders, await listPendingOrders()), queuedActions());
+  noteRowsForActions(shown);
   return {
-    // Takeaway orders still in this computer's queue, marked not synced (docs/ORDER_QUEUE.md).
-    orders: withPendingTakeaway(orders, await listPendingOrders()),
+    orders: shown,
     truncated:
       result.rows.length >= ACTIVE_TAKEAWAY_SCAN && result.totalRows > ACTIVE_TAKEAWAY_SCAN,
   };

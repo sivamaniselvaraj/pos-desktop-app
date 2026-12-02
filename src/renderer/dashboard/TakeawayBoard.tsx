@@ -59,7 +59,7 @@ export function TakeawayBoard({
   onReload: () => Promise<void>;
   onMessage: (type: 'success' | 'error', text: string) => void;
 }) {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const confirm = useConfirm();
   const [now, setNow] = useState(() => Date.now());
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -116,8 +116,8 @@ export function TakeawayBoard({
       return;
     try {
       setBusyId(o.orderId);
-      if (o.invoiceNumber) await window.api.completeInvoice(o.invoiceNumber);
-      else await window.api.completeOrder(o.orderId);
+      if (o.invoiceNumber) await window.api.completeInvoice(o.invoiceNumber, user?.id!);
+      else await window.api.completeOrder(o.orderId, user?.id!);
       onMessage('success', `${orderTitle(o)} completed`);
     } catch (err) {
       onMessage('error', err instanceof Error ? err.message : 'Failed to complete order');
