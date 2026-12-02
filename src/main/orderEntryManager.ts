@@ -1,9 +1,7 @@
 import { randomUUID } from 'crypto';
 import { db, type NewOrderLine } from './data';
-import { FinalOrderError, queuedKotOrder, registerOrderRunner, submitOrder, type QueueRunResult } from './sync/orderQueue';
-import type { FoodOrder, OrderItem } from '../shared/types';
-import { noteLastNumbers } from './sync/offlineNumbers';
-import type { QueueJob } from './sync/orderQueueCore';
+import { FinalOrderError } from './sync/orderQueue';
+import { registerOrderSource, submitOrderRequest, type OrderRequest } from './orderPlacement';
 import { menuById, pricedLine } from './orderPricing';
 import { config } from './config';
 import { setOrderDiscount } from './ordersListManager';
@@ -18,36 +16,16 @@ import {
 /**
  * orderEntryManager.ts
  * ---------------------------------------------------------------------------
- * Backs the New Order page. Dine-in orders go through the same path the
- * Android app uses; pickup orders have their own (see db.orderEntry).
- * Prices, container percentages and the GST rate are all re-read here, and
- * the totals recomputed, so nothing the renderer displays is trusted.
- * Orders go through the order queue (orderQueue.ts, docs/ORDER_QUEUE.md):
- * saved on this computer first, then sent one at a time with a request id.
+ * Backs the New Order page. Prices, container percentages and the GST rate
+ * are all re-read here, and the totals recomputed, so nothing the renderer
+ * displays is trusted. The order is then placed the same way as a phone's
+ * (orderPlacement.ts: order queue, place_order_once, offline KOT); only the
+ * cart check before and the discount after are New order's own.
  * ---------------------------------------------------------------------------
  */
 
 export function getTaxRate(): Promise<TaxRates> {
   return db.orderEntry.getTaxRates();
-}
-
-/** What is saved in the queue for one New order request (docs/ORDER_QUEUE.md). */
-interface PosOrderRequest {
-  orderType: 'dine_in' | 'pickup' | 'takeaway';
-  tableId: string | null;
-  items: { menuItemId: string; quantity: number; note?: string | null }[];
-  customerName: string | null;
-  customerPhone: string | null;
-  notes: string | null;
-  discount?: PlaceOrderPayload['discount'];
-  /** The estimate shown on screen; the database recalculates tax and total when it saves the order. */
-  totals: { subtotal: number; tax: number; containerCharge: number; total: number };
-  discountedTotal?: number;
-  discountAmount?: number;
-  /** For a KOT printed while the order waits (display only). */
-  tableNumber?: string;
-  tableFloor?: string;
-  placedBy?: string;
 }
 
 /** How long New order waits for the database before it says "saved, sending" and lets the cashier go on. */
@@ -98,7 +76,7 @@ export async function placeOrder(payload: PlaceOrderPayload): Promise<PlaceOrder
   const hasDiscount = Boolean(wanted && ['percent', 'amount', 'complimentary'].includes(wanted.mode));
   const d = hasDiscount && wanted ? applyDiscount(totals, { mode: wanted.mode, value: wanted.value }) : null;
 
-  const req: PosOrderRequest = {
+  const req: OrderRequest = {
     orderType: isDineIn ? DINE_IN_ORDER_TYPE : PICK_UP_ORDER_TYPE,
     tableId: isDineIn ? (payload.tableId as string) : null,
     items: newLines,
@@ -110,12 +88,15 @@ export async function placeOrder(payload: PlaceOrderPayload): Promise<PlaceOrder
       subtotal: totals.subtotal,
       tax: totals.tax,
       containerCharge: totals.containerCharge,
-      total: totals.total,
+      discountAmount: d ? d.discount : 0,
+      total: d ? d.total : totals.total,
+      beforeDiscount: totals.total,
     },
-    ...(d ? { discountedTotal: d.total, discountAmount: d.discount } : {}),
+    display: {
     ...(isDineIn && payload.tableNumber ? { tableNumber: String(payload.tableNumber).slice(0, 20) } : {}),
     ...(isDineIn && payload.tableFloor ? { tableFloor: String(payload.tableFloor).slice(0, 40) } : {}),
     ...(payload.placedBy ? { placedBy: String(payload.placedBy).slice(0, 60) } : {}),
+    },
   };
 
   if (isDineIn) {
@@ -128,10 +109,7 @@ export async function placeOrder(payload: PlaceOrderPayload): Promise<PlaceOrder
   const itemCount = newLines.reduce((n, l) => n + l.quantity, 0);
     const label = `${payload.label?.trim().slice(0, 40) || (isDineIn ? 'Dine-in' : 'Pickup')} · ${itemCount} item${itemCount === 1 ? '' : 's'}`;
   
-    const r = await submitOrder<PosOrderRequest>(
-      { id: requestId, kind: 'pos', label, payload: req, outletId: config.outletId },
-      POS_WAIT_MS,
-    );
+  const r = await submitOrderRequest('pos', requestId, label, req, POS_WAIT_MS);
     if (r.done) return r.result.value as PlaceOrderResult;
     return { orderId: '', total: d ? d.total : totals.total, requestId, queued: r.job };
 }
@@ -147,55 +125,43 @@ function cleanRequestId(id: string | undefined): string {
 /** Discounts already applied by a request in this run, so a resend after a time-out does not log it twice. */
 const discountDone = new Set<string>();
 
-/** Sends one queued New order request. Safe to call again for the same request (see place_order_once). */
-async function sendPosOrder(job: QueueJob<unknown>): Promise<QueueRunResult> {
-  const req = job.payload as PosOrderRequest;
-  if (!config.outletId || job.outletId !== config.outletId) {
-    throw new FinalOrderError('This order was saved for another outlet setup on this computer. Dismiss it.');
-  }
-  if (req.orderType === DINE_IN_ORDER_TYPE) {
-    const tableStatus = await db.tables.getStatusById(req.tableId as string);
+/** New order's own steps around the shared placement (orderPlacement.ts). */
+registerOrderSource<PlaceOrderResult>('pos', {
+  // Checked again right before sending: the table may have been reserved meanwhile.
+  async beforeSend(req) {
+    if (req.orderType !== DINE_IN_ORDER_TYPE || !req.tableId) return;
+    const tableStatus = await db.tables.getStatusById(req.tableId);
     if (tableStatus === 'reserved' || tableStatus === 'cleaning') {
       throw new FinalOrderError(`This table is ${tableStatus}. Change its status on the Tables page first.`);
     }
-  }
+  },
 
-  const placed = await db.orderEntry.placeOrderOnce({
-    outletId: config.outletId,
-    orderType: req.orderType,
-    tableId: req.tableId,
-    items: req.items,
-    clientRequestId: job.id,
-    customerName: req.customerName,
-    customerPhone: req.customerPhone,
-    notes: req.notes,
-    kotPrinted: job.kotPrinted === true,
-    offlineOrderRef: job.offlineOrderRef,
-    offlineInvoiceRef: job.offlineInvoiceRef,
-  });
-  noteLastNumbers(placed); // the last known numbers, for temporary ones while offline
-
+  // A discount chosen while placing the order is applied to this order right after it is saved.
+  // The database checks the permission, the allowed percentages and the reason.
+  async afterPlaced(placed, req, job) {
+    const fullTotal = req.totals?.beforeDiscount ?? 0;
   let result: PlaceOrderResult = {
     orderId: placed.orderId,
     orderNumber: placed.orderNumber,
     invoiceNumber: placed.invoiceNumber,
-    total: req.totals.total,
+      total: fullTotal,
     requestId: job.id,
   };
 
     // A discount chosen while placing the order is applied to this order right after it is saved.
     // The database checks the permission, the allowed percentages and the reason.
   const wanted = req.discount;
+    const discounted = { total: req.totals?.total ?? fullTotal, discountAmount: req.totals?.discountAmount };
   if (wanted && !discountDone.has(job.id)) {
       try {
       await setOrderDiscount({ orderIds: [placed.orderId], mode: wanted.mode, value: wanted.value, reason: wanted.reason });
       discountDone.add(job.id);
-      result = { ...result, total: req.discountedTotal ?? req.totals.total, discountAmount: req.discountAmount };
+        result = { ...result, ...discounted };
       } catch (err) {
       result = { ...result, discountError: err instanceof Error ? err.message : 'The discount could not be applied.' };
       }
   } else if (wanted) {
-    result = { ...result, total: req.discountedTotal ?? req.totals.total, discountAmount: req.discountAmount };
+      result = { ...result, ...discounted };
   }
   return {
     value: result,
@@ -211,37 +177,5 @@ async function sendPosOrder(job: QueueJob<unknown>): Promise<QueueRunResult> {
       discountError: result.discountError,
     },
   };
-}
-
-/** The KOT of a New order request still in the queue (docs/ORDER_QUEUE.md): names from the menu cache. */
-function posKot(job: QueueJob<unknown>): FoodOrder {
-  const req = job.payload as PosOrderRequest;
-  return queuedKotOrder(job, {
-    orderType: req.orderType,
-    tableNumber: req.tableNumber,
-    tableFloor: req.tableFloor,
-    items: req.items,
-    notes: req.notes,
-    customerName: req.customerName,
-    placedBy: req.placedBy,
-  });
-}
-
-registerOrderRunner('pos', sendPosOrder, posKot, (job) => {
-  const req = job.payload as PosOrderRequest;
-  return { 
-    orderType: req.orderType, 
-    tableId: req.tableId,
-    tableNumber: req.tableNumber ?? null,
-    tableFloor: req.tableFloor ?? null,
-    customerName: req.customerName,
-    customerPhone: req.customerPhone,
-    notes: req.notes,
-    items: req.items.map((l) => ({ menuItemId: l.menuItemId, quantity: l.quantity, note: l.note ?? null })),
-    totals: {
-      ...req.totals,
-      discountAmount: req.discountAmount ?? 0,
-      total: req.discountedTotal ?? req.totals.total,
-    },
-   };
+  },
 });

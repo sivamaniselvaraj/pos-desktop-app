@@ -338,9 +338,9 @@ export interface ElectronApi {
     reason: string,
     approval: EditorApproval,
   ): Promise<void>;
-  completeOrder(orderId: string): Promise<void>;
+  completeOrder(orderId: string, movedBy: string): Promise<void>;
   /** Complete every open round of an invoice. Resolves with how many orders were completed. */
-  completeInvoice(invoiceNumber: string): Promise<number>;
+  completeInvoice(invoiceNumber: string, movedBy: string): Promise<number>;
   reprintOrder(invoiceNumber: string): Promise<void>;
   getMenuItems(): Promise<MenuCacheSnapshot>;
   refreshMenuCache(): Promise<MenuCacheSnapshot>;

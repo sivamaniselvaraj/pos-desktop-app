@@ -200,8 +200,11 @@ function getQueue(): OrderQueue<unknown, QueueRunResult> {
         announceIfQueuedOrdersChanged(status);
       },
       onDone: (job, result, waited) => {
-        recordSync(job, 'placed', result.event, null);
-        if (!waited) {
+        if (job.kind !== 'action') {
+          if (result.event.orderId) placedIds.set(job.id, result.event.orderId);
+          recordSync(job, 'placed', result.event, null);
+        }
+        if (!waited && job.kind !== 'action') {
           send(IpcChannels.ORDER_QUEUE_EVENT, {
             id: job.id, kind: job.kind, label: job.label, outcome: 'placed', ...result.event,
           } satisfies OrderQueueEvent);
@@ -257,7 +260,7 @@ export async function listPendingOrders(): Promise<PendingOrder[]> {
     if (!totals) {
       try {
         rates ??= await db.orderEntry.getTaxRates();
-        totals = { ...estimateTotals(d.items, d.orderType === 'pickup', rates), discountAmount: 0 };
+        totals = { ...estimateTotals(d.items, d.orderType === PICK_UP_ORDER_TYPE, rates), discountAmount: 0 };
       } catch {
         totals = { subtotal: 0, tax: 0, containerCharge: 0, total: 0, discountAmount: 0 };
       }
@@ -286,6 +289,35 @@ export async function listPendingOrders(): Promise<PendingOrder[]> {
     });
   }
   return out;
+}
+/** Order ids of requests placed in this run (the sync history keeps them for 2 days too). */
+const placedIds = new Map<string, string>();
+
+/** The order a request made, once it is placed; null while it is not (still queued, failed, or unknown). */
+export function placedOrderId(requestId: string): string | null {
+  return placedIds.get(requestId) ?? readSyncLog().find((e) => e.id === requestId && e.outcome === 'placed')?.id ?? null;
+}
+
+/** Whether a request (order or action) with this id is still in the queue, and its state. */
+export function queuedState(id: string): QueueJob<unknown>['state'] | null {
+  return queue?.get(id)?.state ?? null;
+}
+
+/** True while something in the queue is still to be sent (failed ones aside): a new action must go behind it. */
+export function queueHasWork(): boolean {
+  return (queue?.list() ?? []).some((j) => j.state !== 'failed');
+}
+
+/** The payloads of the waiting jobs of one kind, oldest first (failed ones left out). */
+export function queuedPayloads<P>(kind: QueueJobKind): P[] {
+  return (queue?.list() ?? []).filter((j) => j.kind === kind && j.state !== 'failed').map((j) => j.payload as P);
+}
+
+/** Adds a request to the queue without waiting for it (an action made offline). */
+export function enqueue<P>(input: QueueInput<P>): void {
+  getQueue()
+    .submit(input as QueueInput<unknown>)
+    .catch(() => undefined); // the outcome is shown by onFailed / the queue list
 }
 
 /** Call once at start-up, after the window exists. Sends what an earlier run left in the queue. */

@@ -318,8 +318,8 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
     (_e, invoiceNumber: string, reason: string, approval: EditorApproval) =>
       cancelInvoiceWithReason(invoiceNumber, reason, approval),
   );
-  timedHandle(IpcChannels.COMPLETE_ORDER, (_e, orderId: string) => completeOrder(orderId));
-  timedHandle(IpcChannels.COMPLETE_INVOICE, (_e, invoiceNumber: string) => completeInvoice(invoiceNumber));
+  timedHandle(IpcChannels.COMPLETE_ORDER, (_e, orderId: string, movedBy: string) => completeOrder(orderId, movedBy));
+  timedHandle(IpcChannels.COMPLETE_INVOICE, (_e, invoiceNumber: string, movedBy: string) => completeInvoice(invoiceNumber, movedBy));
   timedHandle(IpcChannels.REPRINT_ORDER, (_e, invoiceNumber: string) => reprintOrder(invoiceNumber));
 
   // Menu cache: getCachedMenuItems() is synchronous (no DB call) — wrapped

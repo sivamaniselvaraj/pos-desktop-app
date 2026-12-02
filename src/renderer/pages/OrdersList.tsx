@@ -25,10 +25,7 @@ import { useLiveChange } from '../live/useLiveChange';
 const PAGE_SIZE = 25;
 // How often the list refreshes itself, so the Kitchen pills stay current.
 const AUTO_REFRESH_MS = 10_000;
-// Every tick asks only for the status and Kitchen data of the rows on screen; the whole
-// list (new orders, totals) is read again at least this often, and at once whenever a
-// row's status or number of rounds changed.
-const FULL_REFRESH_MS = 30_000;
+
 // list_orders() no longer counts the outlet's whole history (that count was
 // the linear cost that made it time out on large datasets) — it counts only
 // up to this many rows past the current page. Keep in sync with the "+ 100"
@@ -54,7 +51,7 @@ function statusClass(status: string): string {
 
 /** `onNewOrder` shows the New order button (the caller passes it only when the user may place orders). */
 export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const confirm = useConfirm();
   const canPlaceOrder = can('orders.place');
   const canEditItems = can('orders.edit');
@@ -256,8 +253,9 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
     const orderId = r.orderId;
     try {
       setBusyOrderId(orderId);
-      if (r.invoiceNumber) await window.api.completeInvoice(r.invoiceNumber);
-      else await window.api.completeOrder(orderId);
+      // A queued order's bill number is temporary: it is completed by its (queued) order.
+      if (r.invoiceNumber && !r.pendingSync) await window.api.completeInvoice(r.invoiceNumber, user?.id!);
+      else await window.api.completeOrder(orderId, user?.id!);
       flash('success', r.orderCount > 1 ? 'Invoice completed' : 'Order completed');
       await load();
     } catch (err) {
@@ -280,7 +278,7 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
       return;
      try {
       setBusyOrderId(orderId);
-      await window.api.completeOrder(orderId);
+      await window.api.completeOrder(orderId, user?.id!);
       flash('success', 'Order completed');
       // If the detail view is open (cancel-this-round), refresh it too.
       if (detailInvoiceNumber) await reloadDetail();
@@ -607,6 +605,7 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
                             className={styles.pendingBadge}
                             title="Saved on this computer and not in the database yet. Print, edit, complete and cancel work once it is synced. See Order sync."
                           >
+                            {r.status === 'completed' ? 'Completed · ' : ''}
                             {pending.state === 'failed'
                               ? `Not placed · ${pending.ref}`
                               : pending.waitingForConnection

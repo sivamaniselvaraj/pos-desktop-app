@@ -188,11 +188,11 @@ const api: ElectronApi = {
       reason,
       approval,
     ) as Promise<void>,
-  completeInvoice: (invoiceNumber: string) =>
-    ipcRenderer.invoke(IpcChannels.COMPLETE_INVOICE, invoiceNumber) as Promise<number>,
-  completeOrder: (orderId) =>
-    ipcRenderer.invoke(IpcChannels.COMPLETE_ORDER, orderId) as Promise<void>,
-  reprintOrder: (invoiceNumber) =>
+  completeInvoice: (invoiceNumber: string, movedBy: string) =>
+    ipcRenderer.invoke(IpcChannels.COMPLETE_INVOICE, invoiceNumber, movedBy) as Promise<number>,
+  completeOrder: (orderId: string, movedBy: string) =>
+    ipcRenderer.invoke(IpcChannels.COMPLETE_ORDER, orderId, movedBy) as Promise<void>,
+  reprintOrder: (invoiceNumber: string) =>
     ipcRenderer.invoke(IpcChannels.REPRINT_ORDER, invoiceNumber) as Promise<void>,
   getMenuItems: () =>
     ipcRenderer.invoke(IpcChannels.GET_MENU_ITEMS) as Promise<MenuCacheSnapshot>,

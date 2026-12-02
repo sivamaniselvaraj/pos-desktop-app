@@ -27,7 +27,8 @@
  */
 import type { OrderQueueJobView, OrderQueueStatus } from '../../shared/orderQueueTypes';
 
-export type QueueJobKind = 'pos' | 'phone';
+/** 'action': a KOT move or Complete made offline, sent after the orders before it (orderActionsCore.ts). */
+export type QueueJobKind = 'pos' | 'phone' | 'action';
 export type QueueJobState = 'waiting' | 'sending' | 'retrying' | 'failed';
 
 export interface QueueJob<P = unknown> {

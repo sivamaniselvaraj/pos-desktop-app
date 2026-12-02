@@ -19,7 +19,7 @@ import { PENDING_ORDER_PREFIX, type OrderQueueJobState, type PendingSyncMark } f
 /** What the screens need to know of one queued order. */
 export interface PendingOrder {
   requestId: string;
-  kind: 'pos' | 'phone';
+  kind: 'pos' | 'phone' | 'action';
   createdAt: string;
   state: OrderQueueJobState;
   waitingForConnection: boolean;
@@ -40,6 +40,7 @@ export interface PendingOrder {
   containerCharge: number;
   discountAmount: number;
   total: number;
+  placedBy?: string;
 }
 
 export function pendingId(requestId: string): string {

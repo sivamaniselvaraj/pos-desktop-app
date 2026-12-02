@@ -7,8 +7,8 @@ export type OrderQueueJobState = 'waiting' | 'sending' | 'retrying' | 'failed';
 export interface OrderQueueJobView {
   /** The request id (also kept with the order in the database). */
   id: string;
-  /** 'pos': New order on this computer; 'phone': a waiter's phone. */
-  kind: 'pos' | 'phone';
+  /** 'pos': New order on this computer; 'phone': a waiter's phone; 'action': a KOT move or Complete made offline. */
+  kind: 'pos' | 'phone' | 'action';
   /** e.g. "Table 4 · 3 items" or "Pickup · Asha · 2 items". */
   label: string;
   state: OrderQueueJobState;
@@ -61,7 +61,7 @@ export interface OrderQueueStatus {
 /** Pushed when a request that the screen stopped waiting for went through or failed. */
 export interface OrderQueueEvent {
   id: string;
-  kind: 'pos' | 'phone';
+  kind: 'pos' | 'phone' | 'action';
   label: string;
   outcome: 'placed' | 'failed';
   orderId?: string;
@@ -85,7 +85,7 @@ export interface OrderQueueEvent {
  */
 export interface OrderSyncEntry {
   id: string;
-  kind: 'pos' | 'phone';
+  kind: 'pos' | 'phone' | 'action';
   label: string;
   outcome: 'placed' | 'failed';
   /** offline: it had temporary numbers (placed while the database could not be reached). */

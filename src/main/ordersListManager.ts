@@ -1,7 +1,19 @@
-import { db } from './data';
+import { db, offline } from './data';
+import { listPendingOrders } from './sync/orderQueue';
+import { isPendingId, withPendingRows } from './sync/pendingOrdersCore';
+import { classifyOrderError } from './sync/orderQueueCore';
+import { completeInvoiceOrQueue, completeOrderOrQueue, noteRowsForActions, queuedActions } from './sync/orderActions';
+import { withActionsOnRows } from './sync/orderActionsCore';
+
+/** The read failed because the database cannot be reached (not a refusal). */
+function isConnectionError(err: unknown): boolean {
+  return offline.monitor.isOffline() || classifyOrderError(err) === 'retry';
+}
 import { config } from './config';
 import { orderManager } from './orderManager';
 import { printQueue } from './printQueueManager';
+import { getCachedMenuItems } from './menuCache';
+import { mergeTaxBreakdowns } from '../shared/orderTotals';
 import {
   type OrderListFilter,
   type OrderListPage,
@@ -33,7 +45,60 @@ import {
  */
 
 export async function listOrders(filter: OrderListFilter): Promise<OrderListPage> {
-  return db.orderAdmin.listOrders(requireOutletId(), filter);
+  const outletId = requireOutletId();
+  let page: OrderListPage;
+  try {
+    page = await db.orderAdmin.listOrders(outletId, filter);
+  } catch (err) {
+    // Offline (or just gone offline) with no saved copy of this page: still show the queued orders.
+    if (!isConnectionError(err) || (await listPendingOrders()).length === 0) throw err;
+    page = { rows: [], totalRows: 0 };
+  }
+  // Orders completed offline and not sent yet show as completed (docs/ORDER_QUEUE.md "Order actions offline").
+  const out = withActionsOnRows(withPendingRows(page, await listPendingOrders(), filter), queuedActions(), filter);
+  noteRowsForActions(out.rows);
+  return out;
+}
+
+/**
+ * Menu item id -> name from the in-memory menu cache, so opening an order's
+ * details does not wait on a database read for names it already has. Items
+ * not in the cache (another outlet's menu, a cache that has not loaded yet)
+ * are still read from the database.
+ */
+function cachedMenuNames(): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const row of getCachedMenuItems().items) {
+    const id = row.id != null ? String(row.id) : '';
+    const name = typeof row.name === 'string' ? row.name : '';
+    if (id && name) names.set(id, name);
+  }
+  return names;
+}
+
+type InvoiceOrders = Awaited<ReturnType<typeof db.orderAdmin.listInvoiceOrders>>;
+
+async function itemsForOrders(orders: InvoiceOrders): Promise<OrderDetailItem[]> {
+  const orderById = new Map(orders.map((o) => [o.id, o]));
+  const records = await db.orderAdmin.listItemsForOrders(
+    orders.map((o) => o.id),
+    cachedMenuNames(),
+  );
+  return records.map((r) => ({ ...r, orderNumber: orderById.get(r.orderId)?.orderNumber ?? 0 }));
+}
+
+// Best effort: the details screen still opens if the discount lookup fails.
+function discountsForOrders(orders: InvoiceOrders): Promise<OrderDiscountInfo[]> {
+  return db.orderAdmin.getOrderDiscounts(orders.map((o) => o.id)).catch(() => []);
+}
+
+async function logForOrders(orders: { id: string; orderNumber: number }[]): Promise<OrderActivityLogEntry[]> {
+  const perOrder = await Promise.all(
+    orders.map(async (o) =>
+      (await db.orderAdmin.getOrderActivityLog(o.id)).map((r) => ({ ...r, orderNumber: o.orderNumber })),
+    ),
+  );
+  return perOrder.flat();
 }
 
 /**
@@ -48,28 +113,11 @@ export async function getInvoiceOrderDetail(
   orders: { id: string; orderNumber: number; status: string }[]; 
   items: OrderDetailItem[];
   discounts: OrderDiscountInfo[];
-  log: OrderActivityLogEntry[];
 }> {
   const orders = await db.orderAdmin.listInvoiceOrders(invoiceNumber);
-  if (orders.length === 0) return { orders, items: [], discounts: [], log:[] };
-
-  const orderById = new Map(orders.map((o) => [o.id, o]));
-  const records = await db.orderAdmin.listItemsForOrders(orders.map((o) => o.id));
-  const items: OrderDetailItem[] = records.map((r) => ({
-    ...r,
-    orderNumber: orderById.get(r.orderId)?.orderNumber ?? 0,
-  }));
-  // Best effort: the details screen still opens if the discount lookup fails.
-  const discounts = await db.orderAdmin.getOrderDiscounts(orders.map((o) => o.id)).catch(() => []);
-
-  const perOrder = await Promise.all(
-    orders.map(async (o) =>
-      (await db.orderAdmin.getOrderActivityLog(o.id)).map((r) => ({ ...r, orderNumber: o.orderNumber })),
-    ),
-  );
-  const log = perOrder.flat();
-
-  return { orders, items, discounts, log };
+    if (orders.length === 0) return { orders, items: [], discounts: [] };
+  const [items, discounts] = await Promise.all([itemsForOrders(orders), discountsForOrders(orders)]);
+  return { orders, items, discounts };
 }
 
 /** Invoice-grouped counterpart to getTableActivityLog — see getInvoiceOrderDetail above. */
@@ -183,13 +231,15 @@ export async function cancelInvoiceWithReason(
   await db.orderAdmin.cancelInvoice({ outletId: requireOutletId(), invoiceNumber, reason, approval });
 }
 
-export function completeInvoice(invoiceNumber: string): Promise<number> {
+// Complete works offline: saved and sent in turn (docs/ORDER_QUEUE.md "Order actions offline").
+export function completeInvoice(invoiceNumber: string, movedBy: string): Promise<number> {
   if (!invoiceNumber?.trim()) throw new Error('An invoice number is required.');
-  return db.orderAdmin.completeInvoice(invoiceNumber.trim());
+  return completeInvoiceOrQueue(invoiceNumber.trim(), movedBy);
 }
 
-export function completeOrder(orderId: string): Promise<void> {
-  return db.orderAdmin.completeOrder(orderId);
+export function completeOrder(orderId: string, movedBy: string): Promise<void> {
+  if (!orderId) throw new Error('Choose the order to complete.');
+  return completeOrderOrQueue(orderId, movedBy);
 }
 
 /**

@@ -17,9 +17,11 @@ import {
   DINE_IN_ORDER_TYPE,
   PICK_UP_ORDER_TYPE,
 }from '@shared/types';
-
+import shared from '../styles/shared.module.css';
 import styles from '../styles/NewOrder.module.css';
 import { displayInvoiceNumber, formatTotal, formatMoney as money } from '../lib/format';
+import { OrderQueueEvent } from '@shared/orderQueueTypes';
+import { useOrderQueueEvents } from '../sync/useOrderQueue';
 
 //type OrderType = 'dine_in' | 'pickup' | 'takeaway';
 type VegFilter = 'all' | 'veg' | 'nonveg';
@@ -318,6 +320,9 @@ export function NewOrder({ initialTableId, initialOrderType }: { initialTableId?
   const [placing, setPlacing] = useState(false);
   const [result, setResult] = useState<PlaceOrderResult | null>(null);
   const [resultLabel, setResultLabel] = useState('');
+  // Order queue (docs/ORDER_QUEUE.md): one request id per order. A retry of the same cart after an
+  // error sends the same id again, so it can never make a second order; a changed cart gets a new one.
+  const requestRef = useRef<{ id: string; sig: string } | null>(null);
   const [message, setMessage] = useState<ToastMessage | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -338,7 +343,7 @@ export function NewOrder({ initialTableId, initialOrderType }: { initialTableId?
           .getTaxRate()
           .catch(() => ({ defaultRate: { name: 'GST', ratePercent: 0, configured: false }, byCategory: {} }) as TaxRates),
       ]);
-      setTables(t);
+      setTables(t.filter((x) => x.isActive)); // orders only on active tables (docs/TABLE_ACTIVE.md)
       setTax(rate);
     } catch (err) {
       flash('error', err instanceof Error ? err.message : 'Failed to load the order page');
@@ -519,9 +524,8 @@ export function NewOrder({ initialTableId, initialOrderType }: { initialTableId?
   async function place() {
     if (!canPlace) return;
     setPlacing(true);
-    try {
-      const res = await window.api.placeOrder({
-        placedBy: String(user?.id),
+    const label = orderType === DINE_IN_ORDER_TYPE ? `Table ${selectedTable?.tableNumber ?? ''}`.trim() : customerName.trim() ? `Takeaway · ${customerName.trim()}` : 'Takeaway';
+    const body = {
         orderType: orderType,
         tableId: orderType === DINE_IN_ORDER_TYPE ? (tableId ?? undefined) : undefined,
         items: cartLines.map((l) => ({
@@ -533,7 +537,24 @@ export function NewOrder({ initialTableId, initialOrderType }: { initialTableId?
         customerPhone,
         notes,
         discount: discount ? { mode: discount.mode, value: discount.value, reason: discount.reason } : undefined,
+    };
+    const sig = JSON.stringify(body);
+    if (!requestRef.current || requestRef.current.sig !== sig) {
+      requestRef.current = { id: `pos-${crypto.randomUUID()}`, sig };
+    }
+    try {
+      const res = await window.api.placeOrder({
+        ...body,
+        clientRequestId: requestRef.current.id,
+        label,
+        // Printed on the KOT if it must print while the order waits in the order queue.
+        ...(orderType === DINE_IN_ORDER_TYPE && selectedTable
+          ? { tableNumber: selectedTable.tableNumber, tableFloor: selectedTable.floor || undefined }
+          : {}),
+          placedBy: String(user?.id),
       });
+      // Placed, or saved in the order queue and still being sent: either way this cart is done with.
+      requestRef.current = null;
       setResultLabel(orderType === DINE_IN_ORDER_TYPE ? `Table ${selectedTable?.tableNumber}` : 'Pickup order');
       setResult(res);
     } catch (err) {
@@ -542,6 +563,26 @@ export function NewOrder({ initialTableId, initialOrderType }: { initialTableId?
       setPlacing(false);
     }
   }
+
+  // A queued order that went through (or failed) after Place order stopped waiting: update the dialog.
+  const onQueueEvent = useCallback((e: OrderQueueEvent) => {
+    setResult((r) => {
+      if (!r?.queued || r.requestId !== e.id) return r;
+      if (e.outcome === 'failed') return { ...r, queued: { ...r.queued, state: 'failed', lastError: e.error ?? null } };
+      return {
+        orderId: e.orderId ?? '',
+        orderNumber: e.orderNumber,
+        invoiceNumber: e.invoiceNumber,
+        total: e.total ?? r.total,
+        discountAmount: e.discountAmount,
+        discountError: e.discountError,
+        requestId: e.id,
+        offlineOrderRef: e.offlineOrderRef,
+        offlineInvoiceRef: e.offlineInvoiceRef,
+      };
+    });
+  }, []);
+  useOrderQueueEvents(onQueueEvent);
 
   function startNew() {
     setResult(null);
@@ -563,11 +604,11 @@ export function NewOrder({ initialTableId, initialOrderType }: { initialTableId?
         <div className={styles.head}>
           <h2>New Order</h2>
           <div className={styles.seg}>
-            <button type="button" className={orderType === DINE_IN_ORDER_TYPE ? styles.segOn : ''} onClick={() => setOrderType(DINE_IN_ORDER_TYPE)}>
-              Dine-in
-            </button>
             <button type="button" className={orderType === PICK_UP_ORDER_TYPE ? styles.segOn : ''} onClick={() => {setOrderType(PICK_UP_ORDER_TYPE), setTableId(null)}}>
               Pickup
+            </button>
+            <button type="button" className={orderType === DINE_IN_ORDER_TYPE ? styles.segOn : ''} onClick={() => setOrderType(DINE_IN_ORDER_TYPE)}>
+              Dine-in
             </button>
           </div>
           <button type="button" className={styles.refresh} onClick={() => void loadAll(true)} disabled={loading}>
@@ -648,7 +689,7 @@ export function NewOrder({ initialTableId, initialOrderType }: { initialTableId?
               
               </div>
               {q && (
-              <div className={styles.muted} style={{ marginBottom: 10 }}>
+              <div className={shared.smallMuted} style={{ marginBottom: 10 }}>
                 {total} result{total === 1 ? '' : 's'} · name matches first, then keywords
               </div>
             )}
@@ -675,14 +716,14 @@ export function NewOrder({ initialTableId, initialOrderType }: { initialTableId?
             </div>
 
             <div className={styles.scroll}>
-              {loading && menu.length === 0 && <div className={styles.muted}>Loading menu…</div>}
+              {loading && menu.length === 0 && <div className={shared.smallMuted}>Loading menu…</div>}
               {!loading && total === 0 && (
                 <div className={styles.empty}>{q ? `Nothing matches "${query}".` : 'No items to show.'}</div>
               )}
               <div className={styles.grid}>{nameMatches.map((m) => renderCard(m))}</div>
               {keywordMatches.length > 0 && (
                 <>
-                  <div className={styles.label} style={{ margin: '18px 0 8px' }}>
+                  <div className={shared.upperLabel} style={{ margin: '18px 0 8px' }}>
                     Also matches keyword &ldquo;{query.trim()}&rdquo;
                   </div>
                   <div className={styles.grid}>{keywordMatches.map((m) => renderCard(m, true))}</div>
@@ -852,6 +893,17 @@ export function NewOrder({ initialTableId, initialOrderType }: { initialTableId?
               <b>{result.orderNumber ?? '—'}</b>
               <span>Invoice</span>
               <b>{displayInvoiceNumber(result.invoiceNumber)}</b>
+
+               {result.offlineOrderRef ? (
+                <>
+                  {/* Placed after waiting offline: the temporary numbers its KOT and screens showed (docs/ORDER_QUEUE.md). */}
+                  <span>Offline order no.</span>
+                  <b className={styles.wasRef}>{result.offlineOrderRef}</b>
+                  <span>Offline invoice</span>
+                  <b className={styles.wasRef}>{displayInvoiceNumber(result.offlineInvoiceRef)}</b>
+                </>
+              ) : null}
+
               {result.discountAmount ? (
                 <>
                   <span>Discount</span>

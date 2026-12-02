@@ -57,6 +57,7 @@ import type {
   ApiMyOrder,
   PhoneKotSettings,
   ReleasePolicy,
+  MenuCategoryAdmin,
 } from '../../shared/types';
 import type { LiveChangeScope } from '../../shared/liveTypes';
 import type {
@@ -182,7 +183,12 @@ export interface OrderAdminRepository {
   listInvoiceOrders(invoiceNumber: string): Promise<InvoiceOrderRef[]>;
   /** Order number and customer of each order (Dashboard Takeaway tab). Unknown or foreign ids are left out. */
   listOrderCustomers(orderIds: string[]): Promise<OrderCustomerRef[]>;
-  listItemsForOrders(orderIds: string[]): Promise<InvoiceItemRecord[]>;
+  /**
+   * Every item of these orders with its menu item name. Names found in `knownNames`
+   * (menu item id -> name, e.g. from the in-memory menu cache) are used as they are;
+   * only the missing ones are read from the database.
+   */
+  listItemsForOrders(orderIds: string[], knownNames?: ReadonlyMap<string, string>): Promise<InvoiceItemRecord[]>;
   getOrderActivityLog(orderId: string): Promise<ActivityLogRecord[]>;
   /** True when the item exists and its order is still open. */
   isItemEditable(orderItemId: string): Promise<boolean>;
@@ -367,7 +373,7 @@ export interface MenuRepository {
   /** Active categories of the caller's outlet (for pickers). */
   listCategories(outletId: string): Promise<MenuCategory[]>;
   /** All categories of the caller's outlet with item counts (get_menu_categories_admin; needs menu.categories). */
-  listCategoriesAdmin(): Promise<import('../../shared/types').MenuCategoryAdmin[]>;
+  listCategoriesAdmin(): Promise<MenuCategoryAdmin[]>;
   /** save_menu_category: add (no id) or rename. */
   saveCategory(id: string | null, name: string): Promise<void>;
   /** reorder_menu_categories: the display order from the position in the list. */

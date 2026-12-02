@@ -69,7 +69,8 @@ export interface SnapshotRow {
  */
 export interface QueuedOrderRow {
   id: string;
-  kind: 'pos' | 'phone';
+  /** 'action': a KOT move or Complete made offline (docs/ORDER_QUEUE.md "Order actions offline"). */
+  kind: 'pos' | 'phone' | 'action';
   label: string;
   payload: unknown;
   outletId: string;
@@ -313,7 +314,7 @@ export class LocalStore {
       .all() as Record<string, unknown>[];
     return rows.map((r) => ({
       id: String(r.id),
-      kind: r.kind === 'phone' ? 'phone' : 'pos',
+      kind: r.kind === 'phone' ? 'phone' : r.kind === 'action' ? 'action' : 'pos',
       label: String(r.label),
       payload: JSON.parse(String(r.payload)),
       outletId: String(r.outlet_id),
