@@ -6,6 +6,7 @@ import { formatDateTime, formatMoney, formatNumber } from '../lib/format';
 import { presetRange } from '../lib/dateRange';
 import { PeriodPicker } from '../components/PeriodPicker';
 import { downloadCsv, type CsvCell } from '../lib/reportCsv';
+import { DINE_IN_ORDER_TYPE, PICK_UP_ORDER_TYPE } from '@shared/types';
 
 const KIND_LABEL: Record<VoidEventKind, string> = {
   item_removed: 'Item removed',
@@ -37,7 +38,7 @@ const FILTER_KINDS: Record<Filter, VoidEventKind[] | null> = {
 const orders = (n: number) => `${formatNumber(n)} ${n === 1 ? 'order' : 'orders'}`;
 
 function orderLabel(e: VoidEvent): string {
-  const where = e.orderType === 'dine-in' ? (e.tableNumber ? `Table ${e.tableNumber}` : 'Dine-in') : e.orderType === 'pickup' ? 'Takeaway' : e.orderType;
+  const where = e.orderType === DINE_IN_ORDER_TYPE ? (e.tableNumber ? `Table ${e.tableNumber}` : 'Dine-in') : e.orderType === PICK_UP_ORDER_TYPE ? 'Takeaway' : e.orderType;
   return `#${e.orderNumber ?? '-'} · ${where}`;
 }
 

@@ -27,8 +27,8 @@ export function previousRange(r: DateRange): DateRange {
 
 /** 'pickup' is shown as Takeaway everywhere in the app. */
 export function orderTypeLabel(t: string): string {
-  if (t === 'dine-in') return 'Dine-in';
-  if (t === 'pickup') return 'Takeaway';
+  if (t === DINE_IN_ORDER_TYPE) return 'Dine-in';
+  if (t === PICK_UP_ORDER_TYPE) return 'Takeaway';
   if (t === 'delivery') return 'Delivery';
   return t || 'Other';
 }
