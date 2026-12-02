@@ -12,6 +12,8 @@ interface Row {
   actionLabel: string;
   showOnBoard: boolean;
   notifyWaiter: boolean;
+  /** New KOTs start in this step (one row). */
+  isInitial: boolean;
   backKeys: string[];
   kotCount: number;
 }
@@ -21,6 +23,8 @@ const newKey = () => `n${++seq}`;
 
 function toRows(w: Workflow): Row[] {
   const keys = w.steps.map((s) => s.id ?? newKey());
+  // An older database sends no flag: the first step starts.
+  const start = Math.max(w.steps.findIndex((s) => s.isInitial), 0);
   return w.steps.map((s, i) => ({
     key: keys[i],
     id: s.id,
@@ -30,6 +34,7 @@ function toRows(w: Workflow): Row[] {
     actionLabel: s.actionLabel,
     showOnBoard: s.showOnBoard,
     notifyWaiter: s.notifyWaiter,
+    isInitial: i === start,
     backKeys: s.backTo.map((p) => keys[p - 1]).filter(Boolean),
     kotCount: s.kotCount ?? 0,
   }));
@@ -38,8 +43,9 @@ function toRows(w: Workflow): Row[] {
 /**
  * KDS workflow editor (was KOT workflow): the steps a KOT moves through and the waiting-time
  * colours. Reusable (the Settings page embeds it). Rules are enforced by the
- * database when saving; the first step is where KOTs start, the last is final
- * (leaves the board), forward always goes to the next step.
+ * database when saving; KOTs start in the step marked "Starts here" (the first
+ * step unless another is chosen), the last is final (leaves the board),
+ * forward always goes to the next step.
  */
 export function KotWorkflow() {
   const [rows, setRows] = useState<Row[]>([]);
@@ -83,7 +89,7 @@ export function KotWorkflow() {
     setRows((r) => {
       const next = [...r];
       next.splice(Math.max(next.length - 1, 0), 0, {
-        key: newKey(), code: KOT_STATUS_CODES.find((c) => !next.some((r) => r.code === c)) ?? '', name: '', color: '#2980b9', actionLabel: '', showOnBoard: true, notifyWaiter: true, backKeys: [], kotCount: 0,
+        key: newKey(), code: KOT_STATUS_CODES.find((c) => !next.some((r) => r.code === c)) ?? '', name: '', color: '#2980b9', actionLabel: '', isInitial:false, showOnBoard: true, notifyWaiter: true, backKeys: [], kotCount: 0,
       });
       return next;
     });
@@ -91,7 +97,15 @@ export function KotWorkflow() {
   }
   function removeStep(i: number) {
     const key = rows[i].key;
-    setRows((r) => r.filter((_, j) => j !== i).map((x) => ({ ...x, backKeys: x.backKeys.filter((k) => k !== key) })));
+    setRows((r) => {
+      const next = r.filter((_, j) => j !== i).map((x) => ({ ...x, backKeys: x.backKeys.filter((k) => k !== key) }));
+      // Removing the starting step: the first step starts again.
+      return next.some((x) => x.isInitial) ? next : next.map((x, j) => ({ ...x, isInitial: j === 0 }));
+    });
+    setDirty(true);
+  }
+  function setStart(i: number) {
+    setRows((r) => r.map((x, j) => ({ ...x, isInitial: j === i })));
     setDirty(true);
   }
   function toggleBack(i: number, key: string) {
@@ -117,7 +131,9 @@ export function KotWorkflow() {
           actionLabel: r.actionLabel.trim(),
           showOnBoard: r.showOnBoard,
           notifyWaiter: r.notifyWaiter,
-          backTo: r.backKeys.map((k) => pos.get(k) ?? 0).filter((p) => p > 0 && p < i + 1).sort((a, b) => a - b),
+          isInitial: r.isInitial,
+          // The starting step has no back moves: KOTs begin there.
+          backTo: r.isInitial ? [] : r.backKeys.map((k) => pos.get(k) ?? 0).filter((p) => p > 0 && p < i + 1).sort((a, b) => a - b),
         })),
         levels: levels.map((l) => ({ ...l, name: l.name.trim(), fromMinutes: Number(l.fromMinutes) || 0 })),
       });
@@ -143,7 +159,7 @@ export function KotWorkflow() {
         </div>
         <div className={`${styles.cols} ${styles.steps}`}>
           <span>Order</span><span>Step name</span><span>Colour</span><span>Button to enter this step</span>
-          <span>Can go back to</span><span>On board</span><span>Notify phone</span>
+          <span>Can go back to</span><span>Starts here</span><span>On board</span><span>Tell phone</span><span></span>
         </div>
         {rows.map((r, i) => {
           const first = i === 0;
@@ -152,10 +168,10 @@ export function KotWorkflow() {
             <div key={r.key} className={`${styles.row} ${styles.steps}`}>
               <span className={styles.pos}>
                 {i + 1}
-                <span style={{ display: 'flex', flexDirection: 'column', marginLeft: 4 }}>
+                {/* <span style={{ display: 'flex', flexDirection: 'column', marginLeft: 4 }}>
                   <button className={styles.mini} disabled={i <= 1 || last} onClick={() => move(i, -1)} aria-label="Move up">▲</button>
                   <button className={styles.mini} disabled={i >= rows.length - 2} onClick={() => move(i, 1)} aria-label="Move down">▼</button>
-                </span>
+                </span> */}
               </span>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <input className={styles.input} value={r.name} maxLength={30} placeholder="Step name"
@@ -172,20 +188,30 @@ export function KotWorkflow() {
               </div>
               <input type="color" className={styles.color} value={r.color} onChange={(e) => editRow(i, { color: e.target.value })} />
               {first ? (
-                <span className={styles.flag}>Starts here</span>
+                <span className={styles.flag}>-</span>
               ) : (
                 <input className={styles.input} value={r.actionLabel} maxLength={30} placeholder="e.g. Mark ready"
                        onChange={(e) => editRow(i, { actionLabel: e.target.value })} />
               )}
               <div className={styles.back}>
-                {first && <span className={styles.flag}>None</span>}
-                {rows.slice(0, i).map((p) => (
+                {(first || r.isInitial) && <span className={styles.flag}>{r.isInitial && !first ? 'None (starting step)' : 'None'}</span>}
+                {!r.isInitial && rows.slice(0, i).map((p) => (
                   <label key={p.key}>
                     <input type="checkbox" checked={r.backKeys.includes(p.key)} onChange={() => toggleBack(i, p.key)} />
                     {p.name || 'Unnamed'}
                   </label>
                 ))}
               </div>
+              <span className={styles.flag}>
+                {last ? (
+                  '-'
+                ) : (
+                  <label title={r.code === 'cancelled' ? 'New KOTs cannot start in a cancelled step' : 'New KOTs start in this step'}>
+                    <input type="radio" name="kot-start-step" checked={r.isInitial} disabled={r.code === 'cancelled'}
+                           onChange={() => setStart(i)} /> {r.isInitial ? 'Start' : ''}
+                  </label>
+                )}
+              </span>
               <span className={styles.flag}>
                 {last ? (
                   'Final step (leaves board)'
@@ -211,7 +237,7 @@ export function KotWorkflow() {
           );
         })}
         <span className={styles.hint}>
-          Every new item starts at the first step, so put the step you want new KOTs to begin in at the top (any status value except cancelled). The last step (Served) is fixed: it is final and takes the card off the board.
+          Every new item starts in the step marked &ldquo;Starts here&rdquo; (any step except the last one or a cancelled step), for example Preparing to skip New. Steps above it are reached only by going back to them, and the starting step itself has no back moves. The last step (Served) is fixed: it is final and takes the card off the board.
           Each step uses one of the six status values (new, cancelled, confirmed, preparing, ready, served), so at most six steps. Forward always goes to the next step; going back is only possible to the steps ticked in &ldquo;Can go back to&rdquo;.
           A step that still holds KOTs cannot be removed. &ldquo;Tell phone&rdquo; sends a notification to the phone that placed the order when its order reaches the step (phones on the same network only).
         </span>
@@ -225,7 +251,7 @@ export function KotWorkflow() {
           </button>
         </div>
         <div className={`${styles.cols} ${styles.levelsGrid}`}>
-          <span>Level</span><span>Starts after (minutes)</span><span>Colour</span><span>Notify phone</span><span></span>
+          <span>Level</span><span>Starts after (minutes)</span><span>Colour</span><span>Tell phone</span><span></span>
         </div>
         {levels.map((l, i) => (
           <div key={i} className={`${styles.row} ${styles.levelsGrid}`}>

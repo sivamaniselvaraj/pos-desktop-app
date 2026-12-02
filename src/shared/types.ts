@@ -758,6 +758,7 @@ export interface KotWorkflowStep {
   name: string;
   color: string;
   actionLabel: string;
+  isInitial:boolean;
   showOnBoard: boolean;
   /** Tell the phone that placed the order when it reaches this step. */
   notifyWaiter: boolean;

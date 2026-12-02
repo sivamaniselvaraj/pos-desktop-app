@@ -92,6 +92,7 @@ export const kots: KotRepository = {
         name: str(s.name),
         color: str(s.color),
         actionLabel: str(s.action_label),
+        isInitial: Boolean(s.is_initial),
         showOnBoard: Boolean(s.show_on_board),
         notifyWaiter: s.notify_waiter === true,
         backTo: Array.isArray(s.back_to) ? (s.back_to as unknown[]).map(Number) : [],
