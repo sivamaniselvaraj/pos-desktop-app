@@ -2282,7 +2282,7 @@ begin
                    'customer_name', o.customer_name,
                    'notes', o.notes,
                    'kot_no', 1 + (select count(*) from orders e
-                                   where o.order_type = 'dine-in' and e.outlet_id = o.outlet_id
+                                   where o.order_type = 'dine_in' and e.outlet_id = o.outlet_id
                                      and e.id <> o.id and e.status <> 'cancelled'
                                      and e.order_number < o.order_number
                                      and ((o.invoice_number is not null and e.invoice_number = o.invoice_number)
@@ -2290,7 +2290,7 @@ begin
                                               and e.table_id = o.table_id
                                               and e.status not in ('cancelled', 'completed')))),
                    'kot_count', 1 + (select count(*) from orders e
-                                      where o.order_type = 'dine-in' and e.outlet_id = o.outlet_id
+                                      where o.order_type = 'dine_in' and e.outlet_id = o.outlet_id
                                         and e.id <> o.id and e.status <> 'cancelled'
                                         and ((o.invoice_number is not null and e.invoice_number = o.invoice_number)
                                              or (o.invoice_number is null and o.table_id is not null
