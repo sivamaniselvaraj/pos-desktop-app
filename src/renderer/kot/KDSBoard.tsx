@@ -1,30 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useScreenTiming } from '../lib/timing';
 import type { KotBoard as Board, KotCard, KotCardItem, KotStatus } from '@shared/types';
-import { DINE_IN_ORDER_TYPE } from '../../shared/types';
 import { useAuth } from '../auth/AuthContext';
 import styles from './styles/KDSBoard.module.css';
 import { useLiveChange } from '../live/useLiveChange';
+import { useStableCallback } from '../hooks/useStableCallback';
+import { forwardOf, isDine, isLive, makeFlow, reuseBoard, stepOfItem } from './components/kdsCards';
+import { DINE, KotCardView, TAKE, type BackPick } from './components/KotCardView';
 
-const DINE = '#1f6aa5';
-const TAKE = '#8e44ad';
 const FLASH_MS = 1500;
 const FLOOR_KEY = 'kdsBoardFloor';
 const ALL_FLOORS = '*';
 
 type Tab = 'all' | 'dine' | 'take';
-
-function textOn(hex: string): string {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex);
-  if (!m) return '#ffffff';
-  const n = parseInt(m[1], 16);
-  const lum = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
-  return lum > 0.6 ? '#2c3e50' : '#ffffff';
-}
-
-function clock(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-}
 
 function readFloor(): string {
   try {
@@ -41,17 +29,7 @@ function saveFloor(f: string) {
   }
 }
 
-const isDine = (k: KotCard) => k.orderType === DINE_IN_ORDER_TYPE;
-const isLive = (it: KotCardItem) => !it.isDeleted && it.statusCode !== 'cancelled';
 const sameFloor = (a: string | null, b: string) => (a ?? '').trim().toLowerCase() === b.trim().toLowerCase();
-
-/** "Mark all ready", "Start all", "Serve all" from the step's action label. */
-function allLabel(next: KotStatus): string {
-  const label = (next.actionLabel || next.name).trim();
-  const lower = label.toLowerCase();
-  if (lower === 'start' || lower === 'serve') return `${label} all`;
-  return `Mark all ${(next.actionLabel ? label : next.name).toLowerCase()}`;
-}
 
 /**
  * KDS board (was the KOT board). One card per order (each round on a table is its own
@@ -59,6 +37,9 @@ function allLabel(next: KotStatus): string {
  * dish and moves when every live dish has reached the next step. Each dish has its own
  * button; "Mark all" moves the dishes still at the card's step; ⋯ sends dishes back.
  * Cancelling is not done here: managers cancel on the Orders list.
+ *
+ * Redraws only what changed (docs/KDS_BOARD.md): a reload keeps unchanged cards and
+ * the workflow (reuseBoard), each card is a memoized KotCardView with stable callbacks.
  */
 export function KDSBoardPage() {
   const { can, user } = useAuth();
@@ -73,15 +54,15 @@ export function KDSBoardPage() {
   const [tick, setTick] = useState(0);
   // ⋯ menu open on this card; then the dish picker for a back move.
   const [menuFor, setMenuFor] = useState<string | null>(null);
-  const [backPick, setBackPick] = useState<{ cardId: string; to: KotStatus; ticked: Set<string> } | null>(null);
+  const [backPick, setBackPick] = useState<BackPick | null>(null);
   // Cards that just moved to a new column after a move made here: "All ready".
   const [flash, setFlash] = useState<Map<string, string>>(new Map());
   const offset = useRef(0);
   const lastStep = useRef<Map<string, string>>(new Map());
   const movedHere = useRef<Set<string>>(new Set());
 
-  const statusById = useMemo(() => new Map((board?.statuses ?? []).map((s) => [s.id, s])), [board]);
-  const statusByCode = useMemo(() => new Map((board?.statuses ?? []).map((s) => [s.code, s])), [board]);
+  // Same object while the workflow is unchanged (reuseBoard keeps the arrays), so cards keep their memo.
+  const flow = useMemo(() => makeFlow(board?.statuses ?? [], board?.transitions ?? []), [board?.statuses, board?.transitions]);
 
   const load = useCallback(async () => {
     try {
@@ -99,7 +80,8 @@ export function KDSBoardPage() {
       }
       lastStep.current = new Map(b.kots.map((k) => [k.id, k.statusId]));
       movedHere.current.clear();
-      setBoard(b);
+      // Unchanged cards keep their objects; nothing changed = no render at all.
+      setBoard((prev) => reuseBoard(prev, b));
       setError(null);
       if (flashes.length) {
         setFlash((f) => new Map([...f, ...flashes]));
@@ -119,7 +101,7 @@ export function KDSBoardPage() {
   // Read on open, then whenever this outlet's orders change, here or on
   // another computer (live updates, docs/LIVE_UPDATES.md; the app also reloads
   // everything every 60 s as a safety net). The clock tick keeps waiting
-  // times and colours current between changes.
+  // times and colours current between changes (only cards whose minute changed redraw).
   useEffect(() => {
     void load();
     const clockTick = setInterval(() => setTick((t) => t + 1), 15000);
@@ -163,29 +145,6 @@ export function KDSBoardPage() {
     return color;
   }
 
-  /** The next step forward from a step (an allowed transition, never 'cancelled'). */
-  function forwardOf(statusId: string | null): KotStatus | undefined {
-    const cur = statusId ? statusById.get(statusId) : undefined;
-    if (!cur) return undefined;
-    return (board?.transitions ?? [])
-      .filter((t) => t.from === cur.id)
-      .map((t) => statusById.get(t.to))
-      .filter((s): s is KotStatus => !!s && s.code !== 'cancelled' && s.sortOrder > cur.sortOrder)
-      .sort((a, b) => a.sortOrder - b.sortOrder)[0];
-  }
-  function backsOf(statusId: string): KotStatus[] {
-    const cur = statusById.get(statusId);
-    if (!cur) return [];
-    return (board?.transitions ?? [])
-      .filter((t) => t.from === cur.id)
-      .map((t) => statusById.get(t.to))
-      .filter((s): s is KotStatus => !!s && s.code !== 'cancelled' && s.sortOrder < cur.sortOrder)
-      .sort((a, b) => b.sortOrder - a.sortOrder);
-  }
-  function stepOfItem(it: KotCardItem, k: KotCard): KotStatus | undefined {
-    return (it.statusId ? statusById.get(it.statusId) : undefined) ?? statusByCode.get(it.statusCode) ?? statusById.get(k.statusId);
-  }
-
   async function run(keys: string[], cardId: string, fn: () => Promise<void>, failText: string) {
     setBusy((b) => new Set([...b, ...keys]));
     movedHere.current.add(cardId);
@@ -205,33 +164,48 @@ export function KDSBoardPage() {
     }
   }
 
-  function moveDish(k: KotCard, it: KotCardItem) {
+  // Card handlers: fixed identity, always the latest state (memoized cards, docs/KDS_BOARD.md).
+  const moveDish = useStableCallback((k: KotCard, it: KotCardItem) => {
     if (!canMove || busy.has(it.id) || busy.has(k.id)) return;
-    const from = stepOfItem(it, k);
-    const to = forwardOf(from?.id ?? null);
+    const from = stepOfItem(flow, it, k);
+    const to = forwardOf(flow, from?.id ?? null);
     if (!from || !to) return;
     void run([it.id], k.id, () => window.api.moveKotItems(k.orderId, [it.id], to.id, from.id, user!.id), 'Could not move the dish');
-  }
+  });
 
-  function markAll(k: KotCard, to: KotStatus) {
+  const markAll = useStableCallback((k: KotCard, to: KotStatus) => {
     if (busy.has(k.id)) return;
     void run([k.id], k.id, () => window.api.moveKot(k.orderId, to.id, k.statusId, user!.id), 'Could not move the order');
-  }
+  });
 
-  function openBack(k: KotCard, to: KotStatus) {
-    const atStep = k.items.filter((it) => isLive(it) && stepOfItem(it, k)?.id === k.statusId).map((it) => it.id);
+  const toggleMenu = useStableCallback((cardId: string) => setMenuFor((m) => (m === cardId ? null : cardId)));
+
+  const openBack = useStableCallback((k: KotCard, to: KotStatus) => {
+    const atStep = k.items.filter((it) => isLive(it) && stepOfItem(flow, it, k)?.id === k.statusId).map((it) => it.id);
     setMenuFor(null);
     setBackPick({ cardId: k.id, to, ticked: new Set(atStep) });
-  }
+  });
 
-  function confirmBack(k: KotCard) {
+  const togglePick = useStableCallback((itemId: string) =>
+    setBackPick((p) => {
+      if (!p) return p;
+      const t = new Set(p.ticked);
+      if (t.has(itemId)) t.delete(itemId);
+      else t.add(itemId);
+      return { ...p, ticked: t };
+    }),
+  );
+
+  const closePick = useStableCallback(() => setBackPick(null));
+
+  const confirmBack = useStableCallback((k: KotCard) => {
     if (!backPick) return;
     const ids = [...backPick.ticked];
     const to = backPick.to;
     setBackPick(null);
     if (ids.length === 0) return;
     void run([k.id], k.id, () => window.api.moveKotItems(k.orderId, ids, to.id, k.statusId, user!.id), 'Could not move the dishes back');
-  }
+  });
 
   const tabBtn = (t: Tab, label: string, n: number) => (
     <button className={tab === t ? styles.tabActive : styles.tab} onClick={() => setTab(t)}>
@@ -250,30 +224,6 @@ export function KDSBoardPage() {
       {label}
     </button>
   );
-
-  function dishControl(k: KotCard, it: KotCardItem, cardStep: KotStatus | undefined) {
-    if (it.isDeleted) return <span className={styles.pillOff}>Removed</span>;
-    if (it.statusCode === 'cancelled') return <span className={styles.pillOff}>Cancelled</span>;
-    const step = stepOfItem(it, k);
-    const next = forwardOf(step?.id ?? null);
-    const ahead = !!step && !!cardStep && step.sortOrder > cardStep.sortOrder;
-    if (!ahead && next && !k.pendingSync) {
-      return (
-        <span className={styles.go} style={{ color: next.color }}>
-          {next.actionLabel || next.name} ›
-        </span>
-      );
-    }
-    if (step) {
-      return (
-        <span className={styles.pill} style={{ background: step.color, color: textOn(step.color) }}>
-          ✓ {step.name}
-          {next && canMove && !k.pendingSync ? ' ›' : ''}
-        </span>
-      );
-    }
-    return null;
-  }
 
   return (
     <div className={styles.page}>
@@ -327,174 +277,28 @@ export function KDSBoardPage() {
             {cards.length === 0 && <div className={styles.empty}>Nothing here</div>}
             {cards.map((k) => {
               const mins = minutesOf(k);
-              const bg = levelColor(mins);
-              const fg = textOn(bg);
-              const typeColor = isDine(k) ? DINE : TAKE;
-              const next = forwardOf(k.statusId);
-              const live = k.items.filter(isLive);
-              const atStep = live.filter((it) => stepOfItem(it, k)?.id === k.statusId);
-              const done = live.length - atStep.length;
-              const backs = backsOf(k.statusId);
-              const cardBusy = busy.has(k.id);
-              // A queued order (not in the database yet, docs/ORDER_QUEUE.md) cannot be moved until it is synced.
-              const pending = k.pendingSync;
-              const cardCanMove = canMove && !pending;
-              const picking = backPick?.cardId === k.id ? backPick : null;
-              // const strip = [
-              //   isDine(k) ? 'DINE-IN' : 'TAKEAWAY',
-              //   k.floor ? k.floor.toUpperCase() : null,
-              //   k.kotCount > 1 ? `KOT ${k.kotNo} OF ${k.kotCount}` : null,
-              // ]
-              //   .filter(Boolean)
-              //   .join(' · ');
               return (
-                <div key={k.id} className={styles.card} style={{ borderColor: typeColor }}>
-                  {/* <div className={styles.strip} style={{ background: typeColor }}>
-                    {strip}
-                  </div> */}
-                  <div className={styles.head} style={{ background: bg, color: fg }}>
-                    <div className={styles.headRow1}>
-                      <span className={styles.title}>
-                        {isDine(k) ? `Table ${k.tableNumber ?? '-'}` : k.customerName || 'Takeaway'}
-                      </span>
-                      <span className={styles.chip}>{status.name}</span>
-                    </div>
-                    <div className={styles.headRow2}>
-                      <span>{pending ? pending.ref : `Order #${k.orderNumber}`}</span>
-                      <span className={styles.grow} />
-                      <span>{clock(k.createdAt)}</span>
-                      <span>{mins} min</span>
-                    </div>
-                    {next && live.length > 0 && (
-                      <div className={styles.prog}>
-                        <span className={styles.segs}>
-                          {live.map((it) => (
-                            <i key={it.id} className={stepOfItem(it, k)?.id !== k.statusId ? styles.segDone : undefined} style={{ background: stepOfItem(it, k)?.id !== k.statusId ? fg : undefined }} />
-                          ))}
-                        </span>
-                        {done} of {live.length} {next.name.toLowerCase()}
-                      </div>
-                    )}
-                  </div>
-
-                  {flash.has(k.id) && <div className={styles.flash}>All {flash.get(k.id)?.toLowerCase()}</div>}
-                  {pending && (
-                    <div className={styles.pendingSync} title="Saved on this computer, not in the database yet. It moves on the board once it is synced (Order sync).">
-                      {pending.waitingForConnection ? 'Not synced · offline' : pending.state === 'failed' ? 'Not placed · see Order sync' : 'Not synced yet'}
-                    </div>
-                  )}
-
-                  {picking ? (
-                    <div className={styles.picker}>
-                      <div className={styles.pickHead}>
-                        Back to {picking.to.name.toLowerCase()} · untick dishes that should stay
-                      </div>
-                      {k.items.map((it) => {
-                        const movable = isLive(it) && stepOfItem(it, k)?.id === k.statusId;
-                        const on = picking.ticked.has(it.id);
-                        return (
-                          <label key={it.id} className={`${styles.pickRow} ${movable ? '' : styles.pickOff}`}>
-                            <input
-                              type="checkbox"
-                              disabled={!movable}
-                              checked={movable && on}
-                              onChange={() => {
-                                const t = new Set(picking.ticked);
-                                if (t.has(it.id)) t.delete(it.id);
-                                else t.add(it.id);
-                                setBackPick({ ...picking, ticked: t });
-                              }}
-                            />
-                            <span className={styles.qty}>{it.quantity}x</span>
-                            <span className={styles.pickName}>
-                              {it.name}
-                              <small>{movable ? `now ${status.name}` : it.isDeleted ? 'removed' : `${stepOfItem(it, k)?.name ?? it.statusCode}, not moved`}</small>
-                            </span>
-                          </label>
-                        );
-                      })}
-                      <div className={styles.actions}>
-                        <button className={styles.back} onClick={() => setBackPick(null)}>
-                          Close
-                        </button>
-                        <button className={styles.next} disabled={picking.ticked.size === 0} onClick={() => confirmBack(k)}>
-                          Move {picking.ticked.size} dish{picking.ticked.size === 1 ? '' : 'es'} back
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <div className={styles.items}>
-                        {k.items.map((it) => {
-                          const step = stepOfItem(it, k);
-                          const ahead = isLive(it) && !!step && step.sortOrder > status.sortOrder;
-                          const tappable = canMove && isLive(it) && !!forwardOf(step?.id ?? null);
-                          const cls = [styles.item, it.isDeleted || it.statusCode === 'cancelled' ? styles.deleted : '', ahead ? styles.ahead : '', tappable ? styles.tap : '', busy.has(it.id) ? styles.itemBusy : '']
-                            .filter(Boolean)
-                            .join(' ');
-                          return (
-                            <div
-                              key={it.id}
-                              className={cls}
-                              role={tappable ? 'button' : undefined}
-                              tabIndex={tappable ? 0 : undefined}
-                              onClick={tappable ? () => moveDish(k, it) : undefined}
-                              onKeyDown={
-                                tappable
-                                  ? (e) => {
-                                      if (e.key === 'Enter' || e.key === ' ') {
-                                        e.preventDefault();
-                                        moveDish(k, it);
-                                      }
-                                    }
-                                  : undefined
-                              }
-                            >
-                              <span className={styles.qty}>{it.quantity}x</span>
-                              <div className={styles.itemText}>
-                                <div className={styles.name}>{it.name}</div>
-                                {it.note && <div className={styles.note}>{it.note}</div>}
-                              </div>
-                              {dishControl(k, it, status)}
-                            </div>
-                          );
-                        })}
-                        {k.notes && (
-                          <div className={styles.kotNote}>
-                            <b>Note:</b> {k.notes}
-                          </div>
-                        )}
-                      </div>
-                      {canMove && (next || backs.length > 0) && (
-                        <div className={styles.actions}>
-                          {backs.length > 0 && (
-                            <div className={styles.moreWrap}>
-                              <button className={styles.more} aria-label="Send dishes back" disabled={cardBusy} onClick={() => setMenuFor(menuFor === k.id ? null : k.id)}>
-                                ⋯
-                              </button>
-                              {menuFor === k.id && (
-                                <div className={styles.menu}>
-                                  {backs.map((b) => (
-                                    <button key={b.id} onClick={() => openBack(k, b)}>
-                                      <i className={styles.sw} style={{ background: b.color }} />
-                                      Back to {b.name.toLowerCase()}…
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          )}
-                          {next && atStep.length > 0 && (
-                            <button className={styles.next} disabled={cardBusy} onClick={() => markAll(k, next)}>
-                              {allLabel(next)}
-                              {atStep.length < live.length ? ` · ${atStep.length} left` : ''}
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
+                <KotCardView
+                  key={k.id}
+                  card={k}
+                  status={status}
+                  flow={flow}
+                  mins={mins}
+                  headBg={levelColor(mins)}
+                  flash={flash.get(k.id)}
+                  canMove={canMove}
+                  cardBusy={busy.has(k.id)}
+                  busyItems={busy.size ? k.items.filter((it) => busy.has(it.id)).map((it) => it.id).join(',') : ''}
+                  menuOpen={menuFor === k.id}
+                  picking={backPick?.cardId === k.id ? backPick : null}
+                  onMoveDish={moveDish}
+                  onMarkAll={markAll}
+                  onToggleMenu={toggleMenu}
+                  onOpenBack={openBack}
+                  onTogglePick={togglePick}
+                  onClosePick={closePick}
+                  onConfirmBack={confirmBack}
+                />
               );
             })}
           </div>
