@@ -625,9 +625,9 @@ export function NewOrder({ initialTableId, initialOrderType }: { initialTableId?
 
         {orderType === DINE_IN_ORDER_TYPE && (<>
           <div className={styles.tables}>
-            <div className={styles.label}>Table</div>
+            <div className={shared.upperLabel} style={{ margin: 0 }}>Table</div>
             <div className={styles.floors}>
-              {floors.length === 0 && <span className={styles.muted}>No tables yet. Add them on the Tables page.</span>}
+              {floors.length === 0 && <span className={shared.muted}>No tables yet. Add them on the Tables page.</span>}
               {floors.map(([floor, list]) => (
                 <div key={floor}>
                   <div className={styles.floorName}>{floor}</div>
