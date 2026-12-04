@@ -235,3 +235,7 @@ drop function if exists create_order_internal(text, uuid, uuid, jsonb, text, tex
 insert into app_menus (code, label, icon, sort_order, required_permission) values
   ('order-sync', 'Order Sync', 'refresh', 47, 'orders.place')
 on conflict (code) do nothing;
+
+
+alter table tables
+  add column if not exists is_active boolean not null default true;
