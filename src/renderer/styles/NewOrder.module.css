@@ -5,7 +5,7 @@
 .refresh { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; border: 1px solid #d9dce1; background: #fff; border-radius: 8px; padding: 7px 12px; font-size: 13px; cursor: pointer; }
 .refresh:disabled { opacity: .5; cursor: default; }
 .seg { margin-left: auto; display: inline-flex; background: #e9ebef; border-radius: 10px; padding: 4px; gap: 2px; }
-.seg button { border: 0; background: transparent; padding: 8px 16px; border-radius: 8px; font-size: 14px; font-weight: 600; color: #555; display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.seg button { border: 0; background: transparent; padding: 8px 16px; border-radius: 8px; font-size: 14px; font-weight: 600; color: #555; display: inline-flex; gap: 6px; align-items: center; cursor: pointer; white-space: nowrap; }
 .seg .segOn { background: #fff; color: var(--brand-text); box-shadow: 0 1px 3px rgba(0,0,0,.15); }
 .warn { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 8px; padding: 8px 12px; font-size: 13px; margin-bottom: 10px; }
 .info { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 11px 14px; font-size: 13px; color: #555; margin-bottom: 14px; }
@@ -17,16 +17,14 @@
 /* Category rail: browse area = rail on the left, search + items on the right. */
 .browse { flex: 1; display: flex; gap: 16px; min-height: 0; }
 .browseMain { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
-.rail { width: 196px; flex: none; align-self: stretch; margin-bottom: 24px; padding: 8px; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; gap: 6px; }
-/* "All" stays put at the top; only the categories below it scroll. */
-.railList { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; padding-top: 6px; border-top: 1px solid #eef0f2; }
-.railIdle { opacity: .6; }
-.cat { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 13px; font-weight: 600; color: #444; text-align: left; cursor: pointer; }
-.cat span { overflow-wrap: anywhere; }
-.cat small { flex: none; font-size: 11px; font-weight: 700; color: #777; background: #f0f1f3; border-radius: 10px; padding: 1px 7px; }
-.cat:hover { background: #f4f5f7; }
-.catOn, .catOn:hover { background: var(--brand); color: var(--on-brand); }
-.catOn small { background: rgba(255,255,255,.25); color: #fff; }
+/* Category dropdown with a clear (×) button shown only when a category other than All is picked. */
+.catPick { flex: none; display: flex; align-items: center; gap: 2px; width: 210px; height: 44px; padding: 0 6px 0 0; border: 1px solid #d9dce1; border-radius: 8px; background: #fff; }
+.catPickOn { border: 2px solid var(--brand); padding-right: 5px; }
+.catPick select { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; padding: 0 8px 0 12px; font: inherit; font-size: 14px; font-weight: 600; color: #222; cursor: pointer; text-overflow: ellipsis; }
+.catPickOn select { padding-left: 11px; }
+.catPick button { flex: none; display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border: 0; border-radius: 6px; background: #f0f1f3; color: #555; cursor: pointer; }
+.catPick button:hover { background: #e4e6ea; color: #222; }
+.catIdle { opacity: .6; }
 .scroll { flex: 1; overflow-y: auto; padding-bottom: 24px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
 .card { position: relative; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; min-height: 120px; cursor: pointer; user-select: none; touch-action: manipulation; transition: transform .06s; }

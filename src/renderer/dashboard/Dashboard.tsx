@@ -62,7 +62,7 @@ export function Dashboard({
   onAddItems,
   onNewTakeaway,
 }: { onAddItems?: (tableId: string) => void; onNewTakeaway?: () => void } = {}) {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   // Takeaway tab: open takeaway / pickup / delivery orders (docs/DASHBOARD_TAKEAWAY.md). Needs orders.view.
   const canSeeTakeaway = can('orders.view');
   const [view, setView] = useState<DashboardView>(() => (savedView() === PICK_UP_ORDER_TYPE && canSeeTakeaway ? PICK_UP_ORDER_TYPE : 'tables'));
@@ -184,7 +184,7 @@ export function Dashboard({
 
       await Promise.all([
         window.api.reprintOrder(table.invoiceNumber!),
-        window.api.completeInvoice(table.invoiceNumber!),
+        window.api.completeInvoice(table.invoiceNumber!, user?.id!),
       ]); 
         flash('success', `Printed for Table ${table.tableNumber}`);
       }
@@ -532,8 +532,8 @@ export function Dashboard({
           </div>
           <div className={styles.legend}>
             <span><i className={`${styles.dot} ${styles.dotAvailable}`} />Available</span>
-            <span><i className={`${styles.dot} ${styles.dotActive}`} />Ordered</span>
-            <span><i className={`${styles.dot} ${styles.dotSettled}`} />Occupied</span>
+            <span><i className={`${styles.dot} ${styles.dotActive}`} />Running</span>
+            <span><i className={`${styles.dot} ${styles.dotSettled}`} />Unpaid</span>
             <span><i className={`${styles.dot} ${styles.dotReserved}`} />Reserved</span>
           </div>
         </div>
@@ -552,7 +552,6 @@ export function Dashboard({
               <TableCardView
                 key={cardKey(table)}
                 table={table}
-                capacity={tableMeta[table.tableId]?.capacity ?? 0}
                 showBillNo={(billCount.get(table.tableId) ?? 0) > 1}
                 hasRunningBill={runningTableIds.has(table.tableId)}
                 busy={busyTableId === cardKey(table)}

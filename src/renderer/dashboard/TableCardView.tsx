@@ -2,7 +2,7 @@ import { memo } from 'react';
 import type { TableCard } from '@shared/types';
 import { Icon } from '../components/Icon';
 import { ElapsedMinutes } from './ElapsedMinutes';
-import { formatMoney as formatCurrency, displayInvoiceNumber } from '../lib/format';
+import { formatMoney as formatCurrency } from '../lib/format';
 import styles from './styles/TableDashboard.module.css';
 
 function startedAt(createdAt: string | undefined): string {
@@ -12,11 +12,8 @@ function startedAt(createdAt: string | undefined): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
-/** Seat dots in the tile's left column; more seats show as "+N" below them. */
-const MAX_SEAT_DOTS = 8;
-
 function statusOf(t: TableCard): { key: string; label: string } {
-  if (t.cardStatus === 'active') return { key: 'active', label: 'Ordered' };
+  if (t.cardStatus === 'active') return { key: 'active', label: 'Running' };
   if (t.cardStatus === 'completed') {
     return t.paymentRecorded
       ? { key: 'settled', label: 'Paid' }
@@ -33,8 +30,6 @@ function statusOf(t: TableCard): { key: string; label: string } {
  */
 export interface TableCardViewProps {
   table: TableCard;
-  /** Seats, from the Tables page (0 = not set). */
-  capacity: number;
   /** The table has more than one bill: show "Bill NNNNN ·". */
   showBillNo: boolean;
   /** The table also has a Running bill (no New order button on its printed bill). */
@@ -52,7 +47,6 @@ export interface TableCardViewProps {
 
 export const TableCardView = memo(function TableCardView({
   table,
-  capacity: cap,
   showBillNo,
   hasRunningBill,
   busy,
@@ -73,54 +67,37 @@ export const TableCardView = memo(function TableCardView({
         ? 'Not placed · see Order sync'
         : `${pending.length === 1 ? '1 order' : `${pending.length} orders`} not synced${pending.some((p) => p.waitingForConnection) ? ' · offline' : ''}`;
   const failed = pending.some((p) => p.state === 'failed');
+  // Rounds on this bill: those in the database plus those still in the queue.
+  const orderCount = (table.orderIds?.length || (table.orderId ? 1 : 0)) + pending.length;
   const showPay = table.cardStatus === 'completed' && !table.paymentRecorded && canRecordPayment;
-  const seatsShown = Math.min(cap, MAX_SEAT_DOTS);
+  // The tile shows only the table number and buttons; the rest is in its tooltip.
+  const tooltip = [
+    `Table ${table.tableNumber}: ${st.label}`,
+    showBillNo && table.invoiceNumber ? `Bill ${table.invoiceNumber.slice(-5)}` : '',
+    table.cardStatus !== 'available' ? `Started ${startedAt(table.orderCreatedAt)}` : '',
+    pendingText,
+  ]
+    .filter(Boolean)
+    .join('\n');
   return (
-    <div className={`${styles.card} ${styles[st.key] ?? ''}`}>
-      {cap > 0 ? (
-        <div className={styles.seatRail} title={`${cap} seats`} aria-label={`${cap} seats`}>
-          {Array.from({ length: seatsShown }, (_, i) => (
-              <i
-                key={i}
-                className={`${styles.seat} ${table.cardStatus !== 'available' ? styles.seatTaken : ''}`}
-              />
-            ))}
-          {cap > MAX_SEAT_DOTS && <span className={styles.seatMore}>+{cap - MAX_SEAT_DOTS}</span>}
-          </div>
-      ) : (
-        <span className={styles.accent} />
-        )}
+    <div className={`${styles.card} ${styles[st.key] ?? ''}`} title={tooltip}>
       <div className={styles.cardBody}>
-        <div className={styles.cardTopRow}>
-          <span className={styles.cardStatus} title={st.label}>
-            {st.label}
-          </span>
-        {pending.length > 0 && (
-            <span
-              className={`${styles.syncIcon} ${failed ? styles.syncFailed : ''}`}
-              title={`${pendingText}. Saved on this computer, not in the database yet: ${pending.map((p) => p.ref).join(', ')}. The bill prints here now; it is sent to the database after them.`}
-              aria-label={pendingText}
-            >
-              <Icon name="refresh" size={14} />
-            </span>
-          )}
-          <span className={styles.cardName}>{table.tableNumber}</span>
-        </div>
-        {table.cardStatus !== 'available' && (
+        <div className={styles.cardMiddle}>
+          <div className={styles.cardName}>{table.tableNumber}</div>
+          {table.cardStatus !== 'available' && table.orderCreatedAt && (
           <div className={styles.cardInfo}>
-            {showBillNo && table.invoiceNumber && (
-              <div className={styles.cardTime}>Bill {displayInvoiceNumber(table.invoiceNumber)}</div>
-            )}
-          <div className={styles.cardTime}>
-            {startedAt(table.orderCreatedAt)}
-            <ElapsedMinutes createdAt={table.orderCreatedAt} />
-            </div>
-            <div className={styles.cardAmount}>
+            <div className={styles.cardTime}>
               {pending.length > 0 ? '≈ ' : ''}
               {formatCurrency(table.orderTotalAmount ?? 0)}
             </div>
+            <div className={styles.cardTime}>
+                {orderCount > 0 && `${orderCount} ${orderCount === 1 ? 'order' : 'orders'} ·`}
+                <Icon name="timer" size={11} />
+                <ElapsedMinutes createdAt={table.orderCreatedAt} plain/>
+            </div>
           </div>
         )}
+        </div>
       <div className={styles.cardActions}>
         {(table.cardStatus === 'available' || table.cardStatus === 'active') && (
           onAddItems && (

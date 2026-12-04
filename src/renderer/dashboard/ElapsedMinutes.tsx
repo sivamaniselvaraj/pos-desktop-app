@@ -41,8 +41,16 @@ export function elapsedMinutes(createdAt: string | undefined, at: number): numbe
   return Math.max(0, Math.round((at - started) / 60000));
 }
 
-export function ElapsedMinutes({ createdAt }: { createdAt: string | undefined }) {
+/** " · N min", or "N min" with `plain` (the Dashboard table tile). */
+export function ElapsedMinutes({
+  createdAt,
+  plain,
+}: {
+  createdAt: string | undefined;
+  plain?: boolean;
+}) {
   const at = useSyncExternalStore(subscribe, getNow);
   const mins = elapsedMinutes(createdAt, at);
-  return <>{mins !== null ? ` · ${mins} min` : ''}</>;
+  if (mins === null) return null;
+  return <>{plain ? `${mins} min` : ` · ${mins} min`}</>;
 }

@@ -407,22 +407,11 @@ export function NewOrder({ initialTableId, initialOrderType }: { initialTableId?
     return { nameMatches: nm, keywordMatches: km };
   }, [vegFiltered, q, activeCategory]);
 
-  // "All" is always first in `categories`; the rail pins it above the scrolling list.
-  const renderCategory = (name: string, count: number) => (
-    <button
-      key={name}
-      type="button"
-      className={`${styles.cat} ${!q && activeCategory === name ? styles.catOn : ''}`}
-      onClick={() => {
+  // Category dropdown ("All" first). Picking one clears the search; × puts it back to All.
+  const pickCategory = (name: string) => {
         setQuery('');
         setCategory(name);
-      }}
-      title={name}
-    >
-      <span>{name}</span>
-      <small>{count}</small>
-    </button>
-  );
+  };
 
   const cartLines = useMemo(
     () =>
@@ -623,7 +612,8 @@ export function NewOrder({ initialTableId, initialOrderType }: { initialTableId?
           </div>
         )}
 
-        {orderType === DINE_IN_ORDER_TYPE && (<>
+        {orderType === DINE_IN_ORDER_TYPE && (
+          <>
           <div className={styles.tables}>
             <div className={shared.upperLabel} style={{ margin: 0 }}>Table</div>
             <div className={styles.floors}>
@@ -666,8 +656,29 @@ export function NewOrder({ initialTableId, initialOrderType }: { initialTableId?
           </div>
          </>
         )}
-          <div className={styles.info}>
+
+        <div className={styles.browse}>
+          <div className={styles.browseMain}>
             <div className={styles.searchRow}>
+              <div className={`${styles.catPick} ${q ? styles.catIdle : ''} ${activeCategory !== 'All' ? styles.catPickOn : ''}`}>
+                <select
+                  value={activeCategory}
+                  onChange={(e) => pickCategory(e.target.value)}
+                  aria-label="Menu category"
+                  title={q ? 'Search looks in every category' : undefined}
+                >
+                  {categories.map(([name, count]) => (
+                    <option key={name} value={name}>
+                      {name} ({count})
+                    </option>
+                  ))}
+                </select>
+                {activeCategory !== 'All' && (
+                  <button type="button" onClick={() => pickCategory('All')} aria-label="Clear category" title="Show all categories">
+                    <Icon name="cancel" size={14} />
+                  </button>
+                )}
+              </div>
               <div className={`${styles.search} ${q ? styles.searchOn : ''}`}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                   <circle cx="11" cy="11" r="7" />
@@ -687,24 +698,12 @@ export function NewOrder({ initialTableId, initialOrderType }: { initialTableId?
                 )}
               </div>
               
-              </div>
-              {q && (
-              <div className={shared.smallMuted} style={{ marginBottom: 10 }}>
-                {total} result{total === 1 ? '' : 's'} · name matches first, then keywords
-              </div>
-            )}
-          </div>
+                {/* {q && (
+                <div className={shared.smallMuted} style={{ marginBottom: 10 }}>
+                  {total} result{total === 1 ? '' : 's'} · name matches first, then keywords
+                </div>
+                )} */}
 
-
-        <div className={styles.browse}>
-          <nav className={`${styles.rail} ${q ? styles.railIdle : ''}`} aria-label="Menu categories">
-            {categories.slice(0, 1).map(([name, count]) => renderCategory(name, count))}
-            <div className={styles.railList}>
-              {categories.slice(1).map(([name, count]) => renderCategory(name, count))}
-            </div>
-          </nav>
-          <div className={styles.browseMain}>
-            <div className={styles.searchRow}>
               <div className={styles.seg}>
                 {(['all', 'veg', 'nonveg'] as VegFilter[]).map((v) => (
                   <button key={v} type="button" className={veg === v ? styles.segOn : ''} onClick={() => setVeg(v)}>
@@ -877,7 +876,8 @@ export function NewOrder({ initialTableId, initialOrderType }: { initialTableId?
             // Nothing is saved yet: the choice is kept and applied when the order is placed.
             setDiscount(mode === 'none' ? null : { mode, value, reason });
             setDiscountOpen(false);
-          } } currentDiscountPercent={0}        />
+          }} currentDiscountPercent={0}        
+          />
       )}
 
       {result && (

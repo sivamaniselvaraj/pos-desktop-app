@@ -167,19 +167,22 @@
 .legend span {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
 }
 
+/* A small rounded swatch with the same fill as the tile of that status */
 .dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
   display: inline-block;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
 }
-.dotAvailable { background: #6cc04a; }
-.dotActive { background: #e8696b; }
-.dotSettled { background: #f0c05a; }
-.dotReserved { background: #2563eb; }
+.dotAvailable { background: white; box-shadow: inset 0 0 0 1px #d6d0c8; }
+.dotActive { background: #ec5b6e; }
+.dotSettled { background: #fbcb5c; }
+.dotReserved { background: #7b83f2; }
+.dotCleaning { background: #e5e7eb; }
 
 /* Floor canvas */
 .canvas {
@@ -198,160 +201,123 @@
   gap: 14px;
 }
 
-/* One table tile: a fixed 140 x 140 square. The seat dots run down the left
-   edge in the status colour (--c); the status (--ct) and table number share
-   the first line. docs/DASHBOARD_TABLES.md, Tile layout. */
+/* One table tile: a fixed 140 x 140 square filled with its status colour,
+   the table number in the middle and the buttons at the bottom. Status, bill,
+   time and amount are in the tooltip. docs/DASHBOARD_TABLES.md, Tile layout. */
 .card {
-  --c: #5aa83c;
-  --ct: #2f7a1f;
+  --fg: var(--dark);
   position: relative;
-  text-align: left;
   font: inherit;
   width: 140px;
   height: 140px;
-  border-radius: 6px;
+  border-radius: 10px;
   display: flex;
-  border: 1px solid #cfdcd4;
-  background: #eaf3ee;
+  background: white;
+  color: var(--fg);
+  border: 1px solid #e7e2dc;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
   cursor: pointer;
   overflow: hidden;
 }
 
 .card:hover {
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
 }
 
-/* Available (green) is the default look */
-.available { --c: #5aa83c; --ct: #2f7a1f; background: #eaf3ee; border-color: #cfdcd4; }
+/* Available: white */
+.available { background: white; }
 
-/* Running (red) */
-.active { --c: #e8696b; --ct: #b42324; background: #fce8e8; border-color: #efc4c4; }
-/* Unpaid / Paid (amber) */
-.settled { --c: #e0a93a; --ct: #92600a; background: #fdf1da; border-color: #f0dcae; }
-.accent {
-  flex: none;
-  width: 5px;
-  background: var(--c);
-}
+/* Running: red */
+.active { --fg: white; background: #ec5b6e; border-color: #ec5b6e; }
 
-.seatRail {
-  flex: none;
-  width: 24px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 14px 0 10px 6px;
-}
+/* Unpaid / Paid: amber */
+.settled { background: #fbcb5c; border-color: #fbcb5c; }
 
-.seat {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  border: 1.5px solid var(--c);
-  background: white;
-}
-
-.seatTaken {
-  background: var(--c);
-}
-
-.seatMore {
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 10px;
-  color: var(--ct);
-}
+.manual_reserved { --fg: white; background: #7b83f2; border-color: #7b83f2; }
+.manual_cleaning { background: #e5e7eb; border-color: #e5e7eb; }
+.manual_occupied { background: #fbcb5c; border-color: #fbcb5c; }
 
 .cardBody {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 11px 10px 10px 8px;
-}
-
-.cardTopRow {
-  display: flex;
   align-items: center;
-  gap: 5px;
-  min-height: 20px;
+  padding: 10px;
 }
 
-.cardStatus {
-  min-width: 0;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--ct);
-  text-transform: capitalize;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Orders still in this computer's queue: amber, red when one failed */
-.syncIcon {
-  flex: none;
+.cardMiddle {
+  flex: 1;
+  min-height: 0;
+  max-width: 100%;
   display: flex;
-  color: var(--warning);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
 }
 
-.syncFailed {
-  color: var(--danger);
-}
-
-.cardName {
-  margin-left: auto;
-  flex: none;
-  font-size: 18px;
-  font-weight: 700;
-  line-height: 1;
-  white-space: nowrap;
-  color: var(--dark);
-}
-
+/* Order count and minutes, then the amount, under the number: small and muted */
 .cardInfo {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 2px;
 }
 
 .cardTime {
-  font-size: 11px;
-  color: var(--gray);
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--fg);
+  opacity: 0.7;
+}
+
+.cardName {
+  max-width: 100%;
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--fg);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.cardAmount {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--dark);
-}
-
 .cardActions {
   display: flex;
-  gap: 6px;
-  margin-top: auto;
+  justify-content: center;
+  gap: 4px;
 }
 
 .iconBtn {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.7);
-  border: 1px solid rgba(0, 0, 0, 0.18);
+  width: 27px;
+  height: 27px;
+  border-radius: 7px;
+  /* Tinted fill (a lighter shade of the tile) plus a thin outline, both from the
+     tile's text colour so it works on every status colour. */
+  background: rgba(255, 255, 255, 0.28);
+  border: 1.5px solid color-mix(in srgb, var(--fg) 55%, transparent);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  color: #333;
+  color: var(--fg);
+}
+
+.available .iconBtn {
+  background: rgba(0, 0, 0, 0.05);
 }
 
 .iconBtn:hover:not(:disabled) {
-  background: white;
+  background: rgba(255, 255, 255, 0.45);
+}
+
+.available .iconBtn:hover:not(:disabled) {
+  background: rgba(0, 0, 0, 0.1);
 }
 
 .iconBtn:disabled {

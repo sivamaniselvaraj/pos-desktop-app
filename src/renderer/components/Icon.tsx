@@ -14,6 +14,7 @@ type IconName =
   | 'retry'
   | 'refresh'
   | 'plus'
+  | 'timer'
   | 'minus'
   | 'cancel'
   | 'success'
@@ -139,6 +140,18 @@ const paths: Record<IconName, ReactElement> = {
       strokeLinejoin="round"
       d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0 1 14.85-3.36M20.49 15a9 9 0 0 1-14.85 3.36"
     />
+  ),
+  timer: (
+    <>
+      <circle cx="12" cy="13" r="8" fill="none" stroke="currentColor" strokeWidth="2" />
+      <path
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        d="M12 9v4l2.5 2M10 2h4M12 2v3"
+      />
+    </>
   ),
   plus: (
     <>
