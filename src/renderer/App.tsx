@@ -48,7 +48,7 @@ export default function App() {
   const [page, setPage] = useState('dashboard');
   const [presetTable, setPresetTable] = useState<string | null>(null);
   const [orderType, setOrderType] = useState<OrderType>(PICK_UP_ORDER_TYPE);
-  const { server, printers } = useStatus();
+  const { server } = useStatus();
   const update = useUpdateStatus();
   const offline = useOfflineStatus();
   // Database URL, auth token and outlet id of this PC (docs/CONNECTION_SETUP.md).
@@ -152,7 +152,6 @@ export default function App() {
           setOrderType(PICK_UP_ORDER_TYPE);
           setPage(next);
         }}
-        printers={printers}
       />
       <main className={styles.main}>
         <Header

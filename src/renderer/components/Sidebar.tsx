@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { AppLogo } from './AppLogo';
 import { Icon, type IconName } from './Icon';
 import { useAuth } from '../auth/AuthContext';
-import type { PrinterInfo } from '@shared/types';
 import styles from '../styles/Sidebar.module.css';
 
 interface NavItem {
@@ -23,10 +22,9 @@ const KNOWN_ICONS = new Set<string>([
 interface SidebarProps {
   active: string;
   onNavigate: (id: string) => void;
-  printers: PrinterInfo[];
 }
 
-export function Sidebar({ active, onNavigate, printers }: SidebarProps) {
+export function Sidebar({ active, onNavigate }: SidebarProps) {
   const { access } = useAuth();
   const [collapsed, setCollapsed] = useState(
     () => localStorage.getItem('sidebarCollapsed') === 'true',
@@ -65,28 +63,6 @@ export function Sidebar({ active, onNavigate, printers }: SidebarProps) {
           </button>
         ))}
       </nav>
-
-      <div className={styles.printers}>
-        {!collapsed && <h3 className={styles.printersTitle}>Printers</h3>}
-        {printers.length === 0 && !collapsed && (
-          <div className={styles.printerEmpty}>No printers found</div>
-        )}
-        {printers.map((printer) => (
-          <div key={printer.name} className={styles.printerItem} title={printer.name}>
-            <span
-              className={`${styles.dot} ${printer.online ? styles.dotOnline : styles.dotOffline}`}
-            />
-            {!collapsed && (
-              <>
-                <span className={styles.printerName}>{printer.name}</span>
-                <span className={styles.printerStatus}>
-                  {printer.online ? 'Online' : 'Offline'}
-                </span>
-              </>
-            )}
-          </div>
-        ))}
-      </div>
     </aside>
   );
 }
