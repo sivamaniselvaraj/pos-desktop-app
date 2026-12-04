@@ -12,6 +12,9 @@ function startedAt(createdAt: string | undefined): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
+/** Seat dots in the tile's left column; more seats show as "+N" below them. */
+const MAX_SEAT_DOTS = 8;
+
 function statusOf(t: TableCard): { key: string; label: string } {
   if (t.cardStatus === 'active') return { key: 'active', label: 'Ordered' };
   if (t.cardStatus === 'completed') {
@@ -69,44 +72,55 @@ export const TableCardView = memo(function TableCardView({
       : pending.some((p) => p.state === 'failed')
         ? 'Not placed · see Order sync'
         : `${pending.length === 1 ? '1 order' : `${pending.length} orders`} not synced${pending.some((p) => p.waitingForConnection) ? ' · offline' : ''}`;
+  const failed = pending.some((p) => p.state === 'failed');
+  const showPay = table.cardStatus === 'completed' && !table.paymentRecorded && canRecordPayment;
+  const seatsShown = Math.min(cap, MAX_SEAT_DOTS);
   return (
     <div className={`${styles.card} ${styles[st.key] ?? ''}`}>
-      <span className={styles.accent} />
-      <div className={styles.cardTopRow}>
-        <div className={styles.cardName}>{table.tableNumber}</div>
-        {cap > 0 && (
-          <div className={styles.seatDots} title={`${cap} seats`} aria-label={`${cap} seats`}>
-            {Array.from({ length: Math.min(cap, 12) }, (_, i) => (
+      {cap > 0 ? (
+        <div className={styles.seatRail} title={`${cap} seats`} aria-label={`${cap} seats`}>
+          {Array.from({ length: seatsShown }, (_, i) => (
               <i
                 key={i}
                 className={`${styles.seat} ${table.cardStatus !== 'available' ? styles.seatTaken : ''}`}
               />
             ))}
-            {cap > 12 && <span className={styles.seatMore}>+{cap - 12}</span>}
+          {cap > MAX_SEAT_DOTS && <span className={styles.seatMore}>+{cap - MAX_SEAT_DOTS}</span>}
           </div>
+      ) : (
+        <span className={styles.accent} />
         )}
-      </div>
-      <div className={styles.cardBottom}>
-        <div className={styles.cardStatus}>{st.label}</div>
+      <div className={styles.cardBody}>
+        <div className={styles.cardTopRow}>
+          <span className={styles.cardStatus} title={st.label}>
+            {st.label}
+          </span>
         {pending.length > 0 && (
-          <div
-            className={styles.pendingSync}
-            title={`Saved on this computer, not in the database yet: ${pending.map((p) => p.ref).join(', ')}. The bill can be printed once it is synced.`}
-          >
-            {pendingText}
-          </div>
-        )}
+            <span
+              className={`${styles.syncIcon} ${failed ? styles.syncFailed : ''}`}
+              title={`${pendingText}. Saved on this computer, not in the database yet: ${pending.map((p) => p.ref).join(', ')}. The bill prints here now; it is sent to the database after them.`}
+              aria-label={pendingText}
+            >
+              <Icon name="refresh" size={14} />
+            </span>
+          )}
+          <span className={styles.cardName}>{table.tableNumber}</span>
+        </div>
         {table.cardStatus !== 'available' && (
+          <div className={styles.cardInfo}>
+            {showBillNo && table.invoiceNumber && (
+              <div className={styles.cardTime}>Bill {displayInvoiceNumber(table.invoiceNumber)}</div>
+            )}
           <div className={styles.cardTime}>
-            {showBillNo && table.invoiceNumber ? `Bill ${displayInvoiceNumber(table.invoiceNumber)} · ` : ''}
             {startedAt(table.orderCreatedAt)}
             <ElapsedMinutes createdAt={table.orderCreatedAt} />
+            </div>
+            <div className={styles.cardAmount}>
+              {pending.length > 0 ? '≈ ' : ''}
+              {formatCurrency(table.orderTotalAmount ?? 0)}
+            </div>
           </div>
         )}
-        {table.cardStatus !== 'available' && (
-          <div className={styles.cardAmount}>{formatCurrency(table.orderTotalAmount ?? 0)}</div>
-        )}
-      </div>
       <div className={styles.cardActions}>
         {(table.cardStatus === 'available' || table.cardStatus === 'active') && (
           onAddItems && (
@@ -131,7 +145,17 @@ export const TableCardView = memo(function TableCardView({
             </button>
             </>
             )}
-          {table.cardStatus === 'active' && (
+            {!onlyPending  && table.cardStatus === 'active' && (
+                <button
+                  className={styles.iconBtn}
+                  title={pending.length > 0 ? 'View details (synced orders only)' : 'View details'}
+                  onClick={() => onView(table)}
+                  disabled={busy}
+                >
+                  <Icon name="view" size={16} />
+                </button>
+              )}
+          {/* {table.cardStatus === 'active' && (
             <button
               className={styles.iconBtn}
               title="View details"
@@ -140,7 +164,7 @@ export const TableCardView = memo(function TableCardView({
             >
               <Icon name="view" size={16} />
             </button>
-            )}
+            )} */}
             {table.cardStatus === 'completed' && !hasRunningBill && onAddItems && (
               <button
                 className={styles.iconBtn}
@@ -151,7 +175,7 @@ export const TableCardView = memo(function TableCardView({
                 <Icon name="plus" size={16} />
               </button>
             )}
-            {table.cardStatus === 'completed' && !table.paymentRecorded && canRecordPayment && (
+            {showPay && (
               <button
                 className={styles.iconBtn}
                 title="Record Payment (required to release this table)"
@@ -162,6 +186,7 @@ export const TableCardView = memo(function TableCardView({
               </button>
         )}
       </div>
+    </div>
     </div>
   );
 });

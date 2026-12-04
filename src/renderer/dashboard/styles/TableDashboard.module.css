@@ -194,22 +194,24 @@
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fill, 140px);
+  gap: 14px;
 }
 
+/* One table tile: a fixed 140 x 140 square. The seat dots run down the left
+   edge in the status colour (--c); the status (--ct) and table number share
+   the first line. docs/DASHBOARD_TABLES.md, Tile layout. */
 .card {
+  --c: #5aa83c;
+  --ct: #2f7a1f;
   position: relative;
   text-align: left;
   font: inherit;
+  width: 140px;
+  height: 140px;
   border-radius: 6px;
-  padding: 12px 12px 10px 16px;
   display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 14px;
-  min-height: 104px;
-  border: 1px solid #cfd8d3;
+  border: 1px solid #cfdcd4;
   background: #eaf3ee;
   cursor: pointer;
   overflow: hidden;
@@ -219,75 +221,120 @@
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
 }
 
-.accent {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 5px;
-  background: #6cc04a;
-}
-
 /* Available (green) is the default look */
-.available { background: #eaf3ee; border-color: #cfdcd4; }
-.available .accent { background: #6cc04a; }
+.available { --c: #5aa83c; --ct: #2f7a1f; background: #eaf3ee; border-color: #cfdcd4; }
 
-/* Ordered (red) */
-.active { background: #fce8e8; border-color: #efc4c4; }
-.active .accent { background: #e8696b; }
-
-/* Occupied / billed (amber) */
-.settled { background: #fdf1da; border-color: #f0dcae; }
-.settled .accent { background: #f0c05a; }
-
-.manual_reserved { background: #eff6ff; border-color: #c7dcf7; }
-.manual_reserved .accent { background: #2563eb; }
-.manual_cleaning { background: #f3f4f6; border-color: #d9dce1; }
-.manual_cleaning .accent { background: #9ca3af; }
-.manual_occupied { background: #fdf1da; border-color: #f0dcae; }
-.manual_occupied .accent { background: #f0c05a; }
-
-.cardTopRow {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
+/* Running (red) */
+.active { --c: #e8696b; --ct: #b42324; background: #fce8e8; border-color: #efc4c4; }
+/* Unpaid / Paid (amber) */
+.settled { --c: #e0a93a; --ct: #92600a; background: #fdf1da; border-color: #f0dcae; }
+.accent {
+  flex: none;
+  width: 5px;
+  background: var(--c);
 }
 
-.cardName {
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--dark);
-}
-
-.seatDots {
+.seatRail {
+  flex: none;
+  width: 24px;
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 3px;
-  max-width: 64px;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 14px 0 10px 6px;
 }
 
 .seat {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  border: 1.5px solid #3f9b2f;
+  border: 1.5px solid var(--c);
   background: white;
 }
 
 .seatTaken {
-  background: #3f9b2f;
+  background: var(--c);
 }
 
 .seatMore {
-  font-size: 10px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 10px;
+  color: var(--ct);
+}
+
+.cardBody {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 10px 10px 8px;
+}
+
+.cardTopRow {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 20px;
+}
+
+.cardStatus {
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ct);
+  text-transform: capitalize;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Orders still in this computer's queue: amber, red when one failed */
+.syncIcon {
+  flex: none;
+  display: flex;
+  color: var(--warning);
+}
+
+.syncFailed {
+  color: var(--danger);
+}
+
+.cardName {
+  margin-left: auto;
+  flex: none;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--dark);
+}
+
+.cardInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cardTime {
+  font-size: 11px;
   color: var(--gray);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cardAmount {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--dark);
 }
 
 .cardActions {
   display: flex;
   gap: 6px;
-  margin-top: 4px;
+  margin-top: auto;
 }
 
 .iconBtn {
@@ -310,30 +357,6 @@
 .iconBtn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
-}
-
-.cardBottom {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.cardStatus {
-  font-size: 11px;
-  font-weight: 700;
-  color: #374151;
-  text-transform: capitalize;
-}
-
-.cardTime {
-  font-size: 11px;
-  color: var(--gray);
-}
-
-.cardAmount {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--dark);
 }
 
 /* Footer */
@@ -467,12 +490,3 @@
 }
 
 /* Orders for the table still in this computer's queue (docs/ORDER_QUEUE.md). */
-.pendingSync {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--warning);
-  border: 1px dashed var(--warning);
-  border-radius: 2px;
-  padding: 1px 6px;
-  align-self: flex-start;
-}
