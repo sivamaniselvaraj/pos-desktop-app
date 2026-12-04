@@ -4,6 +4,8 @@
  * latest snapshot of phone-placed orders, it says which notifications to send.
  */
 
+import { PICK_UP_ORDER_TYPE } from "../../shared/types";
+
 export interface PhoneStep {
   code: string;
   name: string;
@@ -170,7 +172,7 @@ export function levelIndexFor(minutes: number, levels: PhoneLevel[]): number {
 }
 
 export function where(o: Pick<PhoneOrder, 'tableNumber' | 'orderType'>): string {
-  return o.tableNumber ? `Table ${o.tableNumber}` : o.orderType === 'pickup' ? 'Takeaway' : 'Order';
+  return o.tableNumber ? `Table ${o.tableNumber}` : o.orderType === PICK_UP_ORDER_TYPE ? 'Takeaway' : 'Order';
 }
 
 /**
