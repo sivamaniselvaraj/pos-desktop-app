@@ -64,7 +64,7 @@ begin
   from editor_approval_pins ep
   join profiles pr on pr.user_id = ep.user_id
   left join auth.users u on u.id = pr.user_id
-  where pr.role = 'editor'
+  where pr.user_role = 'editor'
     and pr.is_active
     and pr.outlet_id = p_outlet_id
     and crypt(v_pin, ep.pin_hash) = ep.pin_hash
@@ -105,7 +105,7 @@ begin
   if not has_permission('users.manage') or v_org is null then
     raise exception 'Only admins can set approval PINs';
   end if;
-  select pr.outlet_id, pr.role into v_outlet, v_role
+  select pr.outlet_id, pr.user_role into v_outlet, v_role
     from profiles pr where pr.user_id = p_user_id and pr.org_id = v_org;
   if not found then
     raise exception 'User not found';
@@ -126,7 +126,7 @@ begin
   if exists (
     select 1 from editor_approval_pins ep
     join profiles pr on pr.user_id = ep.user_id
-    where ep.user_id <> p_user_id and pr.outlet_id = v_outlet and pr.role = 'editor' and pr.is_active
+    where ep.user_id <> p_user_id and pr.outlet_id = v_outlet and pr.user_role = 'editor' and pr.is_active
       and crypt(v_pin, ep.pin_hash) = ep.pin_hash
   ) then
     raise exception 'Another editor of this outlet uses this PIN. Choose a different one.';
