@@ -25,6 +25,7 @@ import { useStableCallback } from '../hooks/useStableCallback';
 import { TableCardView } from './TableCardView';
 import { cardKey, reuseUnchangedCards } from './tableCards';
 import type { LiveChange } from '@shared/liveTypes';
+import { PENDING_ORDER_PREFIX } from '@shared/orderQueueTypes';
 
 const PAYMENT_METHODS: { value: PaymentMethod; label: string }[] = [
   { value: 'card', label: 'Card' },
@@ -58,6 +59,11 @@ function sameMeta(a: TableMeta, b: TableMeta): boolean {
  * (Pickup). The caller passes them only when the user may place orders.
  * Dine-in tab speed notes: docs/DASHBOARD_TABLES.md.
  */
+/** The order a tile's buttons act on: its first order, or its first order still in this computer's queue. */
+function anchorOrderId(t: TableCard): string | undefined {
+  return t.orderId ?? (t.pendingOrders?.[0] ? `${PENDING_ORDER_PREFIX}${t.pendingOrders[0].requestId}` : undefined);
+}
+
 export function Dashboard({
   onAddItems,
   onNewTakeaway,
@@ -175,6 +181,10 @@ export function Dashboard({
 
   async function handlePrint(table: TableCard) {
     if (!table.tableId) return;
+    // A tile made only of orders still in this computer's queue has no order id yet: its first
+    // queued order stands for it (the bill is printed here, docs/OFFLINE_BILLS.md).
+    const orderId = anchorOrderId(table);
+    if (!orderId) return;
     try {
       setBusyTableId(cardKey(table));
       if (table.cardStatus === 'active') {
@@ -218,7 +228,8 @@ export function Dashboard({
     Math.round(partPaymentSum * 100) === Math.round((payingTable.orderTotalAmount ?? 0) * 100);
 
   async function handleSavePayment() {
-    if (!payingTable?.invoiceNumber) return;
+    const payOrderId = payingTable ? anchorOrderId(payingTable) : undefined;
+    if (!payingTable?.invoiceNumber || !payOrderId) return;
 
     if (paymentMethod === 'part-payment' && !partPaymentMatches) {
       flash(

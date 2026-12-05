@@ -88,7 +88,7 @@ export const TableCardView = memo(function TableCardView({
           <div className={styles.cardInfo}>
             <div className={styles.cardTime}>
               {pending.length > 0 ? '≈ ' : ''}
-              {formatCurrency(table.orderTotalAmount ?? 0)}
+              <b>{formatCurrency(table.orderTotalAmount ?? 0)}</b>
             </div>
             <div className={styles.cardTime}>
                 {orderCount > 0 && `${orderCount} ${orderCount === 1 ? 'order' : 'orders'} ·`}

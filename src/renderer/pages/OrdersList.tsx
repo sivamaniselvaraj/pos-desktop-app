@@ -613,6 +613,30 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
                                 : `Not synced yet · ${pending.ref}`}
                           </span>
                         </td>
+                        <td>
+                          <div className={styles.actions}>
+                            {pending.state !== 'failed' && (
+                              <button
+                                className={styles.iconBtn}
+                                title="Print bill (printed on this computer; its bill number is temporary until it is synced)"
+                                onClick={() => handlePrint(r)}
+                                disabled={busyOrderId === r.orderId}
+                              >
+                                <Icon name="print" size={16} />
+                              </button>
+                            )}
+                            {r.status === 'open' && pending.state !== 'failed' && can('orders.complete') && (
+                              <button
+                                className={styles.iconBtn}
+                                title="Complete (sent after the order is synced)"
+                                onClick={() => handleComplete(r)}
+                                disabled={busyOrderId === r.orderId}
+                              >
+                                <Icon name="check" size={16} />
+                              </button>
+                            )}
+                          </div>
+                        </td>
                       </tr>
                     );
                   }

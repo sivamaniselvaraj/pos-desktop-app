@@ -80,6 +80,12 @@ export const tables: TableRepository = {
         orderDiscountAmount: row.order_discount_amount != null ? Number(row.order_discount_amount) : undefined,
         cardStatus: deriveCardStatus(row.order_status ? String(row.order_status) : undefined),
         paymentRecorded: row.payment_recorded === true,
+        // Only when the database returns them (db/migrations/table_bills_floor.sql).
+        ...('floor' in row
+          ? { floor: row.floor ? String(row.floor) : '', capacity: row.capacity != null ? Number(row.capacity) : null }
+          : {}),
+        // Only when the database returns it (db/migrations/table_pending_since.sql).
+        ...('pending_since' in row ? { pendingSince: row.pending_since ? String(row.pending_since) : null } : {}),
       };
     });
   },
@@ -91,6 +97,9 @@ export const tables: TableRepository = {
       p_cash_amount: payload.cashAmount ?? null,
       p_card_amount: payload.cardAmount ?? null,
       p_upi_amount: payload.upiAmount ?? null,
+      // A payment taken while the database could not be reached (docs/OFFLINE_BILLS.md).
+      //p_recorded_at: payload.recordedAt ?? null,
+      //p_entered_offline: payload.enteredOffline === true,
     });
     if (error) throw new Error(error.message);
   },

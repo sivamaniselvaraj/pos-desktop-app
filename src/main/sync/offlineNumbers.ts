@@ -72,6 +72,7 @@ export function noteTableCards(cards: TableCard[]): void {
 
 /** The next temporary numbers for a waiting order. */
 export function allocateOfflineRefs(a: Omit<AllocateInput, 'runningInvoices' | 'today'>): OfflineRefs {
+  // a.closedInvoices: bills printed offline and not sent yet (orderQueue.refsFor).
   const { refs, state } = allocate(load(), { ...a, runningInvoices, today: new Date() });
   save(state);
   return refs;

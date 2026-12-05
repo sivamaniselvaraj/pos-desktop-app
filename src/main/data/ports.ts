@@ -58,6 +58,7 @@ import type {
   PhoneKotSettings,
   ReleasePolicy,
   MenuCategoryAdmin,
+  UnprintedKot,
 } from '../../shared/types';
 import type { LiveChangeScope } from '../../shared/liveTypes';
 import type {
@@ -130,6 +131,12 @@ export interface TableBatch {
   orders: { id: string; orderNumber: number }[];
 }
 
+/** The orders of one bill and their items merged by dish (OrderRepository.fetchBillOrders). */
+export interface BillOrders {
+  orders: FoodOrder[];
+  items: OrderItem[];
+}
+
 export interface OrderRepository {
   isReachable(): Promise<boolean>;
   fetchOrderById(orderId: string, outletId: string): Promise<FoodOrder | null>;
@@ -151,10 +158,23 @@ export interface OrderRepository {
   fetchOrdersByInvoiceNumbers(invoiceNumber: string, outletId: string): Promise<FoodOrder[]>;
   /** Marks the bill printed (is_printed, printed_at) on orders not printed before; printed_at keeps the first print time. */
   markOrdersBillPrinted(orderIds: string[]): Promise<void>;
+  /**
+   * What a bill of these orders needs (offline bills, docs/OFFLINE_BILLS.md):
+   * the orders (not cancelled, without items) and their non-deleted items merged
+   * by dish. Kept in the local copy, so a bill prints without the database.
+   */
+  fetchBillOrders(orderIds: string[]): Promise<BillOrders>;
+  /**
+   * A bill printed while the database could not be reached, sent later
+   * (record_offline_bill): marks the orders' bill printed at `printedAt` and,
+   * with `complete`, the orders completed (settled) at that time. Idempotent.
+   * Returns how many orders changed.
+   */
+  recordOfflineBill(orderIds: string[], printedAt: string, complete: boolean): Promise<number>;
   /** Orders of one outlet whose kitchen items are still unprinted. */
   findOrdersWithPendingKot(): Promise<{ orderId: string; orderType: string }[]>;
   /** Open orders with kitchen items not yet printed, with those items (get_unprinted_kots). */
-  listUnprintedKots(): Promise<import('../../shared/types').UnprintedKot[]>;
+  listUnprintedKots(): Promise<UnprintedKot[]>;
   checkForRunningOrder(orderId: string) : Promise<number | 0>;
 }
 

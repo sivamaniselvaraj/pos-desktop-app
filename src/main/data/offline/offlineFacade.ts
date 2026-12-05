@@ -44,6 +44,9 @@ export const MIRRORED: Record<string, Record<string, MirrorRule>> = {
   },
   orders: {
     fetchOutletById: { scope: 'shared' },
+    // Offline bills (2026-12-03, docs/OFFLINE_BILLS.md): the orders and items of each open bill,
+    // kept after every Dashboard / Takeaway read whose totals changed, so Print Bill works offline.
+    fetchBillOrders: { scope: 'shared' },
   },
   orderEntry: {
     getTaxRates: { scope: 'user' },
@@ -93,6 +96,7 @@ export const ORDER_CACHE_METHODS = [
   'orderAdmin.listInvoiceOrders',
   'orderAdmin.listItemsForOrders',
   'orderAdmin.getOrderDiscounts',
+  'orders.fetchBillOrders',
 ];
 /** Order copies not confirmed for this long are deleted (docs/OFFLINE_MODE.md decision 7: about 2 days). */
 export const ORDER_CACHE_DAYS = 2;
@@ -205,6 +209,24 @@ export class OfflineFacade {
         throw err;
       }
     };
+  }
+
+  /**
+   * The saved copy of a mirrored read, without asking the database (null when
+   * none). Used to tell whether a copy is still up to date before reading it again.
+   */
+  peekCopy<T>(repo: string, method: string, args: unknown[]): T | null {
+    const rule = MIRRORED[repo]?.[method];
+    const store = this.deps.getStore();
+    const outlet = this.deps.getOutletId();
+    if (!rule || !store || !outlet) return null;
+    const scope = rule.scope === 'shared' ? 'shared' : this.currentUserId ? `user:${this.currentUserId}` : null;
+    if (!scope) return null;
+    try {
+      return (store.getSnapshot(outlet, snapshotKey(repo, method, scope, args))?.payload as T) ?? null;
+    } catch {
+      return null;
+    }
   }
 
   private mirrored(repo: string, method: string, rule: MirrorRule, fn: AnyFn): AnyFn {

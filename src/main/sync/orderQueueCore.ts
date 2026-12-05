@@ -98,6 +98,8 @@ export interface QueueDeps<P, R> {
   isOnline?: () => boolean;
   /** How often a request waiting for the connection looks again (default OFFLINE_RECHECK_MS). */
   offlineRecheckMs?: number;
+  /** True for a request that must never stop trying by itself (a bill printed or a payment taken offline). */
+  keepTrying?: (job: QueueJob<P>) => boolean;
   log?: (msg: string) => void;
   /** Timers, replaceable in tests. */
   setTimer?: (fn: () => void, ms: number) => unknown;
@@ -368,6 +370,24 @@ export class OrderQueue<P, R> {
     return 'claimed';
   }
 
+  /**
+   * Gives a waiting request its temporary numbers now (the same ones its
+   * offline KOT then prints), so New order's dialog shows them at once.
+   * Not while a send is in flight (that send does not carry them): the KOT
+   * gives them then. Answers the request's view, or null when it left.
+   */
+  assignOfflineRefs(id: string, refs: (job: QueueJob<P>) => OfflineRefs): OrderQueueJobView | null {
+    const job = this.jobs.find((j) => j.id === id);
+    if (!job) return null;
+    if (!job.offlineOrderRef && job.state !== 'sending') {
+      const r = refs(job);
+      job.offlineOrderRef = r.orderRef;
+      job.offlineInvoiceRef = r.invoiceRef;
+      this.persist();
+    }
+    return view(job, this.now());
+  }
+
   /** The local KOT did not print: take the mark back so the KOT prints after the order is placed. */
   releaseLocalKot(id: string): void {
     const job = this.jobs.find((j) => j.id === id);
@@ -463,7 +483,7 @@ export class OrderQueue<P, R> {
       this.schedule(due - now);
       return;
     }
-    if (!job.kotPrinted && now - Date.parse(job.retriedAt ?? job.createdAt) > (this.deps.maxAgeMs ?? MAX_AGE_MS)) {
+    if (!job.kotPrinted && !this.deps.keepTrying?.(job) && now - Date.parse(job.retriedAt ?? job.createdAt) > (this.deps.maxAgeMs ?? MAX_AGE_MS)) {
       this.finishFailed(job, 'Not sent for 2 hours, so it stopped trying by itself. Check the Orders list, then try again from Order sync.');
       this.schedule(0);
       return;
@@ -540,12 +560,18 @@ export class OrderQueue<P, R> {
   }
 }
 
+/**
+ * What makes two requests with the same id the same order: the payload
+ * without its `display` part (table number, floor, who placed it), which is
+ * only shown and may be filled in differently on a resend.
+ */
 function fingerprint(payload: unknown): string {
-  return JSON.stringify(payload, (_k, v) =>
-    v && typeof v === 'object' && !Array.isArray(v)
-      ? Object.fromEntries(Object.keys(v as object).sort().map((k) => [k, (v as Record<string, unknown>)[k]]))
-      : v,
-  );
+  return JSON.stringify(payload, (k, v) => {
+    if (k === 'display') return undefined;
+    return v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.keys(v as object).sort().map((key) => [key, (v as Record<string, unknown>)[key]]))
+      : v;
+  });
 }
 
 function view<P>(j: QueueJob<P>, now: number): OrderQueueJobView {

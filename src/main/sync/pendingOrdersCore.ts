@@ -16,6 +16,12 @@ import type { KotBoard, KotCard } from '../../shared/types';
 import type { TableCard } from '../../shared/types';
 import { PENDING_ORDER_PREFIX, type OrderQueueJobState, type PendingSyncMark } from '../../shared/orderQueueTypes';
 
+/** A bill closed on this computer (printed offline, or completed): its number and the orders on it. */
+export interface ClosedBill {
+  invoiceNumber: string | null;
+  orderIds: string[];
+}
+
 /** What the screens need to know of one queued order. */
 export interface PendingOrder {
   requestId: string;
@@ -148,14 +154,19 @@ export function withPendingTakeaway(orders: ActiveTakeawayOrder[], pending: Pend
 }
 
 /**
- * Dashboard table tiles with the queued dine-in orders:
- *  - the table has a running bill: the queued orders join that tile (total
- *    included, "not synced" shown);
- *  - otherwise (free, or only printed bills): a running tile made of queued
- *    orders only takes the free tile's place, or is added after the printed ones.
+ * Dashboard table tiles with the queued dine-in orders, one tile per bill,
+ * the way the database will put them together:
+ *  - a round printed on a bill offline (`closed`, Print Bill made offline)
+ *    stays on that bill;
+ *  - otherwise, while the table's running bill is open, a queued round joins
+ *    that tile (total included, "not synced" shown), as the database joins it;
+ *  - otherwise (no running bill, or it was printed offline) the rounds make a
+ *    tile of queued orders only per temporary bill ("off-..."), carrying that
+ *    bill number: it takes the free tile's place, or is added after the
+ *    table's other tiles.
  * Queued orders for a table not in the list (removed meanwhile) are left out.
  */
-export function withPendingTables(cards: TableCard[], pending: PendingOrder[]): TableCard[] {
+export function withPendingTables(cards: TableCard[], pending: PendingOrder[], closed: ClosedBill[] = []): TableCard[] {
   const byTable = new Map<string, PendingOrder[]>();
   for (const p of pending) {
     if (p.orderType !== DINE_IN_ORDER_TYPE || !p.tableId) continue;
@@ -164,6 +175,9 @@ export function withPendingTables(cards: TableCard[], pending: PendingOrder[]): 
     byTable.set(p.tableId, list);
   }
   if (byTable.size === 0) return cards;
+  const billOf = new Map<string, string>();
+  for (const b of closed) for (const id of b.orderIds) if (isPendingId(id)) billOf.set(id, b.invoiceNumber ?? '');
+  const closedInvoices = new Set(closed.map((b) => b.invoiceNumber).filter((x): x is string => !!x));
 
   const out: TableCard[] = [];
   const done = new Set<string>();
@@ -172,6 +186,7 @@ export function withPendingTables(cards: TableCard[], pending: PendingOrder[]): 
     ps.map((p) => p.createdAt).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
 
   for (const c of cards) {
+    if (done.has(c.tableId)) continue; // its tiles were all added with its first one
     const ps = byTable.get(c.tableId);
     if (!ps || done.has(c.tableId)) {
       out.push(c);
@@ -179,21 +194,20 @@ export function withPendingTables(cards: TableCard[], pending: PendingOrder[]): 
     }
     const tableCards = cards.filter((x) => x.tableId === c.tableId);
     const running = tableCards.find((x) => x.cardStatus === 'active');
-    if (running) {
-      if (c !== running) {
-        out.push(c);
+    const runningOpen = !!running && !(running.invoiceNumber && closedInvoices.has(running.invoiceNumber));
+    const joining: PendingOrder[] = [];
+    // The other rounds, one tile per bill, oldest bill first.
+    const bills = new Map<string, PendingOrder[]>();
+    for (const p of ps) {
+      const onBill = billOf.get(pendingId(p.requestId));
+      if (onBill !== undefined ? !!running && onBill === running.invoiceNumber : runningOpen) {
+        joining.push(p);
         continue;
       }
-      out.push({
-        ...c,
-        orderTotalAmount: round2((c.orderTotalAmount ?? 0) + sum(ps)),
-        pendingOrders: ps.map(markOf),
-      });
-      done.add(c.tableId);
-      continue;
+      const key = onBill ?? p.invoiceRef ?? '';
+      bills.set(key, [...(bills.get(key) ?? []), p]);
     }
-    // No running bill: a tile of queued orders only.
-    const tile: TableCard = {
+    const tiles: TableCard[] = [...bills.entries()].map(([invoice, list]) => ({
       tableId: c.tableId,
       tableNumber: c.tableNumber,
      // manualStatus: c.manualStatus,
@@ -201,27 +215,29 @@ export function withPendingTables(cards: TableCard[], pending: PendingOrder[]): 
       orderNumbers: [],
       orderStatus: 'open',
       tableState:'occupied',
-      orderCreatedAt: oldest(ps),
-      orderTotalAmount: sum(ps),
-      orderDiscountAmount: round2(ps.reduce((n, p) => n + p.discountAmount, 0)),
+      orderCreatedAt: oldest(list),
+      orderTotalAmount: sum(list),
+      orderDiscountAmount: round2(list.reduce((n, p) => n + p.discountAmount, 0)),
       cardStatus: 'active',
       paymentRecorded: false,
       ...(c.floor !== undefined ? { floor: c.floor } : {}),
       ...(c.capacity !== undefined ? { capacity: c.capacity } : {}),
       ...(c.managedStatus !== undefined ? { managedStatus: c.managedStatus } : {}),
       ...(c.isActive !== undefined ? { isActive: c.isActive } : {}),
-      pendingSince: oldest(ps),
-      pendingOrders: ps.map(markOf),
-    };
-    if (c.cardStatus === 'available') {
-      out.push(tile); // takes the free tile's place
-    } else {
-      // Printed bills first, the new running tile after the table's last one.
-      out.push(c);
-      const last = tableCards[tableCards.length - 1];
-      if (c === last) out.push(tile);
-      else continue;
+      pendingSince: oldest(list),
+      pendingOrders: list.map(markOf),
+    }));
+
+    // The table's tiles in their order, the running one with its joining rounds,
+    // then the queued-only tiles (they take a free tile's place).
+    for (const t of tableCards) {
+      if (t === running && joining.length > 0) {
+        out.push({ ...t, orderTotalAmount: round2((t.orderTotalAmount ?? 0) + sum(joining)), pendingOrders: joining.map(markOf) });
+      } else if (t.cardStatus !== 'available' || tiles.length === 0) {
+        out.push(t);
+      }
     }
+    out.push(...tiles);
     done.add(c.tableId);
   }
   return out;

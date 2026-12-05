@@ -73,6 +73,11 @@ export interface AllocateInput {
   waiting: { tableId: string | null; orderType: string; offlineInvoiceRef: string | null }[];
   /** Table id -> invoice of its running bill (not printed yet), from the last tables read. */
   runningInvoices: ReadonlyMap<string, string>;
+  /**
+   * Bills printed (closed) on this computer while offline (docs/OFFLINE_BILLS.md):
+   * a printed bill takes no new rounds, so a round after it starts a new bill.
+   */
+  closedInvoices?: ReadonlySet<string>;
   today: Date;
 }
 
@@ -83,8 +88,12 @@ export function allocate(s: LastNumbers, a: AllocateInput): { refs: OfflineRefs;
   let invoiceRef: string | null = null;
   if (a.orderType === DINE_IN_ORDER_TYPE && a.tableId) {
     // The table's bill: a round already waiting for it, else its running bill.
-    const sameTable = a.waiting.find((w) => w.orderType === DINE_IN_ORDER_TYPE && w.tableId === a.tableId && w.offlineInvoiceRef);
-    invoiceRef = sameTable?.offlineInvoiceRef ?? a.runningInvoices.get(a.tableId) ?? null;
+    // A bill printed offline is closed: it takes no new rounds (docs/OFFLINE_BILLS.md).
+    const open = (inv: string | null | undefined) => (inv && !a.closedInvoices?.has(inv) ? inv : null);
+    const sameTable = a.waiting.find(
+      (w) => w.orderType === DINE_IN_ORDER_TYPE && w.tableId === a.tableId && open(w.offlineInvoiceRef),
+    );
+    invoiceRef = sameTable?.offlineInvoiceRef ?? open(a.runningInvoices.get(a.tableId)) ?? null;
   }
   // A new bill takes the next invoice number; joining a bill does not use one up.
   let invoicesIssued = s.invoicesIssued;

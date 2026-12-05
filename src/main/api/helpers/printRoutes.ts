@@ -3,7 +3,9 @@
 import express from 'express';
 import type { Express } from 'express';
 import { config } from '../../config';
-import { db } from '../../data';
+import { db, offline } from '../../data';
+//import { settleForPhoneHere } from '../../dashboard/dashboardManager';
+import { queueHasWork } from '../../sync/orderQueue';
 import { orderManager } from '../../orderManager';
 import { printQueue, PrintTimeoutError } from '../../printQueueManager';
 import { isOrderNumber, isSafeId, isTableNumber } from '../apiSecurity';
@@ -85,6 +87,15 @@ export function registerPrintRoutes(app: Express): void {
             return fail(res, 400, 'BAD_REQUEST', 'Invalid tableNumber.');
           }
           const invoiceNumber = String(body.invoiceNumber);
+           // Offline or the queue busy: the running bill prints here, settled later (docs/OFFLINE_BILLS.md).
+                  // if (billHere()) return await sendHere(() => settleForPhoneHere({ tableNumber }), res);
+                  // const orderNumbers = await db.orders.fetchTableOrderNumbers(tableNumber, outletId);
+                  // if (orderNumbers === null) {
+                  //   return fail(res, 404, 'NOT_FOUND', `Table ${tableNumber} not found`);
+                  // }
+                  // if (orderNumbers.length === 0) {
+                  //   return fail(res, 404, 'NOT_FOUND', `Nothing outstanding to settle for table ${tableNumber}`);
+                  // }
   
           return await runQueued(
             () => orderManager.handleSettleByNumbers(invoiceNumber, outletId),
@@ -109,8 +120,21 @@ export function registerPrintRoutes(app: Express): void {
         console.error('[api] print-order failed:', err);
         return fail(res, 500, 'SERVER_ERROR', 'The server could not process the request.');
       }
-        // end of takeaway
   });
+
+  /** A settle is printed here when this computer is offline or orders still wait in the queue. */
+  function billHere(): boolean {
+    return offline.monitor.isOffline() || queueHasWork();
+  }
+
+  async function sendHere(task: () => Promise<PrintOrderResponse>, res: express.Response): Promise<void> {
+    try {
+      const result = await task();
+      res.status(result.success ? 200 : result.error === 'NOT_FOUND' ? 404 : 502).json(result);
+    } catch (err) {
+      fail(res, 502, 'PRINT_FAILED', err instanceof Error ? err.message : 'The bill could not be printed.');
+    }
+  }
 
   async function runQueued(
     task: () => Promise<PrintOrderResponse>,

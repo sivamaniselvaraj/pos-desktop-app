@@ -170,19 +170,18 @@
   gap: 7px;
 }
 
-/* A small rounded swatch with the same fill as the tile of that status */
+/* A small rounded swatch with the same light fill and outline as the tile of that status */
 .dot {
   width: 14px;
   height: 14px;
   border-radius: 4px;
   display: inline-block;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
 }
-.dotAvailable { background: white; box-shadow: inset 0 0 0 1px #d6d0c8; }
-.dotActive { background: #ec5b6e; }
-.dotSettled { background: #fbcb5c; }
-.dotReserved { background: #7b83f2; }
-.dotCleaning { background: #e5e7eb; }
+.dotAvailable { background: white; box-shadow: inset 0 0 0 1.5px #d6d0c8; }
+.dotActive { background: #fde8eb; box-shadow: inset 0 0 0 1.5px #f8c2c9; }
+.dotSettled { background: #fff4d6; box-shadow: inset 0 0 0 1.5px #f8e0a0; }
+.dotReserved { background: #eceefe; box-shadow: inset 0 0 0 1.5px #cdd0fa; }
+.dotCleaning { background: #f3f4f6; box-shadow: inset 0 0 0 1.5px #e1e3e7; }
 
 /* Floor canvas */
 .canvas {
@@ -201,10 +200,15 @@
   gap: 14px;
 }
 
-/* One table tile: a fixed 140 x 140 square filled with its status colour,
-   the table number in the middle and the buttons at the bottom. Status, bill,
-   time and amount are in the tooltip. docs/DASHBOARD_TABLES.md, Tile layout. */
+/* One table tile: a fixed 140 x 140 square in a light tint of its status
+   colour, the table number in the middle and the buttons at the bottom. Status,
+   bill and time are in the tooltip. docs/DASHBOARD_TABLES.md, Tile layout.
+   Per status: --tint (fill), --edge (a light shade of the status colour: the
+   tile's and buttons' outline) and --fg (a dark shade of it: number, text and
+   icons). */
 .card {
+  --tint: white;
+  --edge: #e7e2dc;
   --fg: var(--dark);
   position: relative;
   font: inherit;
@@ -212,9 +216,9 @@
   height: 140px;
   border-radius: 10px;
   display: flex;
-  background: white;
+  background: var(--tint);
   color: var(--fg);
-  border: 1px solid #e7e2dc;
+  border: 1px solid var(--edge);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
   cursor: pointer;
   overflow: hidden;
@@ -225,17 +229,17 @@
 }
 
 /* Available: white */
-.available { background: white; }
+.available { --tint: white; }
 
-/* Running: red */
-.active { --fg: white; background: #ec5b6e; border-color: #ec5b6e; }
+/* Running: light red, dark red number and icons */
+.active { --tint: #fde8eb; --edge: #f8c2c9; --fg: #b42339; }
 
-/* Unpaid / Paid: amber */
-.settled { background: #fbcb5c; border-color: #fbcb5c; }
+/* Unpaid / Paid: light amber, dark amber number and icons */
+.settled { --tint: #fff4d6; --edge: #f8e0a0; --fg: #8a5800; }
 
-.manual_reserved { --fg: white; background: #7b83f2; border-color: #7b83f2; }
-.manual_cleaning { background: #e5e7eb; border-color: #e5e7eb; }
-.manual_occupied { background: #fbcb5c; border-color: #fbcb5c; }
+.manual_reserved { --tint: #eceefe; --edge: #cdd0fa; --fg: #3b43b5; }
+.manual_cleaning { --tint: #f3f4f6; --edge: #e1e3e7; --fg: #4b5563; }
+.manual_occupied { --tint: #fff4d6; --edge: #f8e0a0; --fg: #8a5800; }
 
 .cardBody {
   flex: 1;
@@ -297,10 +301,11 @@
   width: 27px;
   height: 27px;
   border-radius: 7px;
-  /* Tinted fill (a lighter shade of the tile) plus a thin outline, both from the
-     tile's text colour so it works on every status colour. */
-  background: rgba(255, 255, 255, 0.28);
-  border: 1.5px solid color-mix(in srgb, var(--fg) 55%, transparent);
+  /* A tinted fill a step deeper than the tile, the same soft outline as the
+     tile (--edge) and the icon in the status colour's dark shade (--fg), so
+     the icon stands out on the light tile. */
+  background: color-mix(in srgb, var(--edge) 55%, var(--tint));
+  border: 1.5px solid var(--edge);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -308,16 +313,10 @@
   color: var(--fg);
 }
 
-.available .iconBtn {
-  background: rgba(0, 0, 0, 0.05);
-}
-
 .iconBtn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.45);
-}
-
-.available .iconBtn:hover:not(:disabled) {
-  background: rgba(0, 0, 0, 0.1);
+  background: var(--fg);
+  border-color: var(--fg);
+  color: white;
 }
 
 .iconBtn:disabled {

@@ -18,6 +18,7 @@ import {
   enqueue,
   FinalOrderError,
   listPendingOrders,
+  placedInvoiceNumber,
   placedOrderId,
   queuedPayloads,
   queuedState,
@@ -32,16 +33,39 @@ import {
   pendingRequestId,
   resolvePendingItems,
   type OrderAction,
+  type PaymentAction,
 } from './orderActionsCore';
+import { OFFLINE_PREFIX } from './offlineNumbersCore';
 
 /** The waiting actions, oldest first: what the screens apply to what they read. */
 export function queuedActions(): OrderAction[] {
   // An action on an order placed meanwhile applies to the real order's row and card until it is sent.
+  const realId = (id: string) => {
+    const req = pendingRequestId(id);
+    return (req ? placedOrderId(req) : null) ?? id;
+  };
   return queuedPayloads<OrderAction>('action').map((a) => {
     if (a.op === 'completeInvoice') return a;
-    const req = pendingRequestId(a.orderId);
-    const real = req ? placedOrderId(req) : null;
-    return real ? { ...a, orderId: real } : a;
+    if (a.op === 'bill' || a.op === 'payment') {
+      // A bill on "off-" numbers: once its orders are placed, the invoice the database gave them.
+      let invoiceNumber = a.invoiceNumber;
+      if (invoiceNumber?.startsWith(OFFLINE_PREFIX)) {
+        for (const id of a.orderIds) {
+          const req = pendingRequestId(id);
+          const inv = req ? placedInvoiceNumber(req) : null;
+          if (inv) {
+            invoiceNumber = inv;
+            break;
+          }
+        }
+      }
+      const orderIds = a.orderIds.map(realId);
+      return a.op === 'bill'
+        ? { ...a, orderIds, invoiceNumber }
+        : { ...a, orderId: realId(a.orderId), orderIds, invoiceNumber };
+    }
+    const real = realId(a.orderId);
+    return real !== a.orderId ? { ...a, orderId: real } : a;
   });
 }
 
@@ -67,7 +91,7 @@ export function noteRowsForActions(rows: { orderId: string; orderType: string; t
   }
 }
 
-function titleOf(orderId: string): string {
+export function titleOf(orderId: string): string {
   const t = titles.get(orderId);
   if (t) return t;
   const req = pendingRequestId(orderId);
@@ -75,11 +99,11 @@ function titleOf(orderId: string): string {
 }
 
 /** Offline, the order not in the database yet, or something waiting ahead of it: the action is queued. */
-function mustQueue(orderId: string | null): boolean {
+export function mustQueue(orderId: string | null): boolean {
   return (orderId !== null && pendingRequestId(orderId) !== null) || offline.monitor.isOffline() || queueHasWork();
 }
 
-function queueAction(action: OrderAction, label: string): void {
+export function queueAction(action: OrderAction, label: string): void {
   if (!config.outletId) throw new Error('OUTLET_ID is not configured for this machine.');
   enqueue({ id: `act-${randomUUID()}`, kind: 'action', label, payload: action, outletId: config.outletId });
 }
@@ -176,8 +200,49 @@ async function sendAction(job: QueueJob<unknown>): Promise<QueueRunResult> {
     case 'completeInvoice':
       await db.orderAdmin.completeInvoice(a.invoiceNumber);
       break;
+    case 'bill':
+      // Printed on this computer: the database records it at the time it printed (docs/OFFLINE_BILLS.md).
+      await db.orders.recordOfflineBill(a.orderIds.map(realOrderId), a.printedAt, a.complete);
+      break;
+    case 'payment':
+      await sendPayment(a);
+      break;
   }
   return { value: null, event: {} };
+}
+
+/**
+ * A payment taken offline. Its bill's orders may have got their invoice only
+ * now (temporary "off-" numbers), and the database may even have put them on
+ * two invoices (another computer printed the running bill meanwhile): each
+ * invoice is paid with the same method. A part payment cannot be split, so
+ * that case is refused and shown as Not done.
+ */
+async function sendPayment(a: PaymentAction): Promise<void> {
+  const realInvoice = a.invoiceNumber && !a.invoiceNumber.startsWith(OFFLINE_PREFIX) ? a.invoiceNumber : null;
+  const invoices = new Map<string, string>(); // invoice -> one of its orders
+  for (const id of a.orderIds) {
+    const req = pendingRequestId(id);
+    const inv = req ? placedInvoiceNumber(req) : realInvoice;
+    const real = realOrderId(id);
+    if (inv && !invoices.has(inv)) invoices.set(inv, real);
+  }
+  if (invoices.size === 0) invoices.set(realInvoice ?? '', realOrderId(a.orderId));
+  if (invoices.size > 1 && a.method === 'part-payment') {
+    throw new FinalOrderError(
+      `The database put this bill on ${invoices.size} invoices (${[...invoices.keys()].join(', ')}), so the part payment cannot be split. Record the payment of each bill on the Dashboard.`,
+    );
+  }
+  for (const [invoice, orderId] of invoices) {
+    await db.tables.savePayment({
+      invoiceNumber: invoice,
+      method: a.method,
+      ...(a.method === 'part-payment' ? { cashAmount: a.cashAmount ?? 0, cardAmount: a.cardAmount ?? 0, upiAmount: a.upiAmount ?? 0 } : {}),
+      ...(invoice ? { invoiceNumber: invoice } : {}),
+      //recordedAt: a.recordedAt,
+     // enteredOffline: true,
+    });
+  }
 }
 
 registerOrderRunner('action', sendAction);

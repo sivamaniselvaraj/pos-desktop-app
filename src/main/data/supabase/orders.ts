@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabaseSettings } from './settings';
 import { getAnonClient, getAuthedClient } from './sessionClient';
 import { aggregateItems } from '../helpers';
-import type { OrderRepository, TableBatch } from '../ports';
+import type { BillOrders, OrderRepository, TableBatch } from '../ports';
 import type { FoodOrder, OrderItem, OutletInfo, OrderType, UnprintedKot } from '../../../shared/types';
 import { config } from '../../config';
 
@@ -160,7 +160,7 @@ async function fetchOrderFallback(
 
 async function fetchOrderById(orderId: string, outletId: string): Promise<FoodOrder | null> {
   const supabase = getClient();
-  if (!supabase) throw new Error('Database is not configured. Set SUPABASE_URL and SUPABASE_ANON_KEY.');
+  if (!supabase) throw new Error('Database is not configured. Enter the database URL and auth token on the setup screen.');
 
   // Try the RPC first (preferred: single round trip with outlet + items).
   const { data, error } = await supabase.rpc(ORDER_RPC, { p_order_id: orderId, p_outlet_id: outletId});
@@ -186,7 +186,7 @@ async function isReachable(): Promise<boolean> {
 
 async function fetchOutletById(outletId: string): Promise<OutletInfo | null> {
   const supabase = getClient();
-  if (!supabase) throw new Error('Database is not configured. Set SUPABASE_URL and SUPABASE_ANON_KEY.');
+  if (!supabase) throw new Error('Database is not configured. Enter the database URL and auth token on the setup screen.');
 
   // Plain table read; RLS on outlets limits a signed-in caller to their own organization.
   const { data, error } = await supabase
@@ -512,6 +512,39 @@ async function markOrdersBillPrinted(orderIds: string[]): Promise<void> {
 }
 
 /**
+ * The orders of one bill (not cancelled) and their non-deleted items merged by
+ * dish: what an offline bill prints (docs/OFFLINE_BILLS.md). The ids are
+ * sorted by the caller so the saved copy is found again.
+ */
+async function fetchBillOrders(orderIds: string[]): Promise<BillOrders> {
+  if (orderIds.length === 0) return { orders: [], items: [] };
+  const supabase = getClient();
+  if (!supabase) throw new Error('Database is not configured.');
+  const [o, i] = await Promise.all([
+    supabase.from(supabaseSettings.table).select('*').in('id', orderIds).neq('status', 'cancelled'),
+    supabase.from(ITEMS_TABLE_NAME).select('*').in('order_id', orderIds).eq('is_deleted', false),
+  ]);
+  if (o.error) throw new Error(o.error.message);
+  if (i.error) throw new Error(i.error.message);
+  return {
+    orders: ((o.data as Record<string, unknown>[] | null) ?? []).map(mapRow),
+    items: aggregateItems(((i.data as Record<string, unknown>[] | null) ?? []).map(mapItem)),
+  };
+}
+
+/** A bill printed offline, sent later (record_offline_bill, db/migrations/offline_bills.sql). */
+async function recordOfflineBill(orderIds: string[], printedAt: string, complete: boolean): Promise<number> {
+  if (orderIds.length === 0) return 0;
+  const { data, error } = await getAuthedClient().rpc('record_offline_bill', {
+    p_order_ids: orderIds,
+    p_printed_at: printedAt,
+    p_complete: complete,
+  });
+  if (error) throw new Error(error.message);
+  return Number(data ?? 0);
+}
+
+/**
  * Open orders of the caller's outlet that still have items not sent to the
  * kitchen. One RPC (find_orders_with_pending_kot); the function applies the
  * orders.view permission and the outlet scope itself.
@@ -568,6 +601,8 @@ export const orders: OrderRepository = {
   fetchAggregatedItemsForOrders,
   fetchOrdersByInvoiceNumbers,
   markOrdersBillPrinted,
+  fetchBillOrders,
+  recordOfflineBill,
   findOrdersWithPendingKot,
   listUnprintedKots,
   claimUnprintedItems,

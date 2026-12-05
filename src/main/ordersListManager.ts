@@ -2,7 +2,10 @@ import { db, offline } from './data';
 import { listPendingOrders } from './sync/orderQueue';
 import { isPendingId, withPendingRows } from './sync/pendingOrdersCore';
 import { classifyOrderError } from './sync/orderQueueCore';
-import { completeInvoiceOrQueue, completeOrderOrQueue, noteRowsForActions, queuedActions } from './sync/orderActions';
+import { completeInvoiceOrQueue, completeOrderOrQueue, mustQueue, noteRowsForActions, queuedActions } from './sync/orderActions';
+import { reprintCardHere, reprintOrderHere } from './sync/offlineBills';
+import { findCardFor } from './sync/offlineBillsCore';
+import { listTables } from './dashboard/dashboardManager';
 import { withActionsOnRows } from './sync/orderActionsCore';
 
 /** The read failed because the database cannot be reached (not a refusal). */
@@ -11,6 +14,7 @@ function isConnectionError(err: unknown): boolean {
 }
 import { config } from './config';
 import { orderManager } from './orderManager';
+import { recordBillPrinted } from './orderManager';
 import { printQueue } from './printQueueManager';
 import { getCachedMenuItems } from './menuCache';
 import { mergeTaxBreakdowns } from '../shared/orderTotals';
@@ -243,10 +247,10 @@ export function completeOrder(orderId: string, movedBy: string): Promise<void> {
 }
 
 /**
- * Reprint the bill for an order from the Orders List page. If the order is
- * already completed, this is by definition a reprint of an already-final
- * bill, so it prints with a "DUPLICATE BILL" banner. An active (open) order
- * prints normally — no state to track, no session counting.
+ * Reprint the bill for an order from the Orders List page. If the order's
+ * bill has printed before (orders.is_printed), it prints with a
+ * "DUPLICATE BILL" heading; otherwise this is the first print, which prints
+ * normally and sets is_printed / printed_at.
  *
  * Routed through the SAME shared printQueue as the HTTP /api/print-order
  * endpoint (see printQueue.ts) — a manual reprint from this page and an
@@ -259,4 +263,3 @@ export async function reprintOrder(invoiceNumber: string): Promise<void> {
     orderManager.handleSettleByNumbers(invoiceNumber, config.outletId);
   });
 }
-

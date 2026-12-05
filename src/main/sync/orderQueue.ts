@@ -27,6 +27,7 @@ import { IpcChannels } from '../../shared/ipc';
 import type { OrderQueueEvent, OrderQueueStatus, OrderSyncEntry, OrderSyncLog, OrderSyncNowResult } from '../../shared/orderQueueTypes';
 import { refreshLocalCopy } from '../offline/offlineManager';
 import { addSyncEntry, parseSyncLog, syncLogView } from './orderSyncLogCore';
+import { closedInvoices, isMoneyAction, type OrderAction } from './orderActionsCore';
 import {
   classifyOrderError,
   OrderQueue,
@@ -93,7 +94,8 @@ function refsFor(job: QueueJob<unknown>) {
       const ji = jobInfos.get(j.kind)?.(j);
       return { tableId: ji?.tableId ?? null, orderType: ji?.orderType ?? PICK_UP_ORDER_TYPE, offlineInvoiceRef: j.offlineInvoiceRef ?? null };
     });
-  return allocateOfflineRefs({ ...info, waiting });
+  // Bills printed offline take no new rounds: a round after one starts a new bill (docs/OFFLINE_BILLS.md).
+  return allocateOfflineRefs({ ...info, waiting, closedInvoices: closedInvoices(queuedPayloads<OrderAction>('action')) });
 }
 
 let filePath: string | null = null;
@@ -195,6 +197,8 @@ function getQueue(): OrderQueue<unknown, QueueRunResult> {
         err && typeof err === 'object' && (err as { final?: boolean }).final === true ? 'fail' : classifyOrderError(err),
       // Offline: nothing is sent and no try counted; the reconnect (startOrderQueue) sends at once.
       isOnline: () => !offline.monitor.isOffline(),
+      // A bill printed or a payment taken here never stops trying by itself (docs/OFFLINE_BILLS.md).
+      keepTrying: (job) => job.kind === 'action' && isMoneyAction(job.payload),
       onChange: (status) => {
         send(IpcChannels.ORDER_QUEUE_STATUS, status);
         announceIfQueuedOrdersChanged(status);
@@ -202,6 +206,7 @@ function getQueue(): OrderQueue<unknown, QueueRunResult> {
       onDone: (job, result, waited) => {
         if (job.kind !== 'action') {
           if (result.event.orderId) placedIds.set(job.id, result.event.orderId);
+          if (result.event.invoiceNumber) placedInvoices.set(job.id, result.event.invoiceNumber);
           recordSync(job, 'placed', result.event, null);
         }
         if (!waited && job.kind !== 'action') {
@@ -298,6 +303,17 @@ export function placedOrderId(requestId: string): string | null {
   return placedIds.get(requestId) ?? readSyncLog().find((e) => e.id === requestId && e.outcome === 'placed')?.id ?? null;
 }
 
+const placedInvoices = new Map<string, string>();
+
+/** The final invoice of the order a request made, once it is placed (offline bills: a bill or payment on "off-" numbers). */
+export function placedInvoiceNumber(requestId: string): string | null {
+  return (
+    placedInvoices.get(requestId) ??
+    readSyncLog().find((e) => e.id === requestId && e.outcome === 'placed')?.invoiceNumber ??
+    null
+  );
+}
+
 /** Whether a request (order or action) with this id is still in the queue, and its state. */
 export function queuedState(id: string): QueueJob<unknown>['state'] | null {
   return queue?.get(id)?.state ?? null;
@@ -392,7 +408,13 @@ const OFFLINE_WAIT_MS = 1500;
  */
 export async function submitOrder<P>(input: QueueInput<P>, ms: number) {
   const wait = offline.monitor.isOffline() ? Math.min(ms, OFFLINE_WAIT_MS) : ms;
-  const r = await getQueue().submitAndWait(input as QueueInput<unknown>, wait);
+  const q = getQueue();
+  let r = await q.submitAndWait(input as QueueInput<unknown>, wait);
+  if (!r.done) {
+    // Its temporary order and invoice numbers, given now so the screen shows them with "Saved, sending".
+    const job = q.assignOfflineRefs(r.job.id, refsFor);
+    if (job) r = { done: false, job };
+  }
   if (!r.done && !r.job.kotPrinted) {
     void printQueuedKot(r.job.id).then((res) => {
       if (!res.ok) console.warn(`[orderQueue] KOT for queued order ${r.job.ref} not printed: ${res.message}`);
