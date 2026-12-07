@@ -14,6 +14,7 @@
 import { DINE_IN_ORDER_TYPE, type ActiveTakeawayOrder, type OrderListFilter, type OrderListPage, type OrderListRow } from '../../shared/types';
 import type { KotBoard, KotCard } from '../../shared/types';
 import type { TableCard } from '../../shared/types';
+import type { UnprintedKot } from '../../shared/types';
 import { PENDING_ORDER_PREFIX, type OrderQueueJobState, type PendingSyncMark } from '../../shared/orderQueueTypes';
 
 /** A bill closed on this computer (printed offline, or completed): its number and the orders on it. */
@@ -47,6 +48,8 @@ export interface PendingOrder {
   discountAmount: number;
   total: number;
   placedBy?: string;
+    /** Its KOT was printed on this computer while it waited (printQueuedKot). */
+  kotPrinted?: boolean;
 }
 
 export function pendingId(requestId: string): string {
@@ -211,6 +214,7 @@ export function withPendingTables(cards: TableCard[], pending: PendingOrder[], c
       tableId: c.tableId,
       tableNumber: c.tableNumber,
      // manualStatus: c.manualStatus,
+     ...(invoice ? { invoiceNumber: invoice } : {}),
       orderIds: [],
       orderNumbers: [],
       orderStatus: 'open',
@@ -278,4 +282,29 @@ export function withPendingKots(board: KotBoard, pending: PendingOrder[]): KotBo
   const first = steps.find((s) => s.isInitial && s.showOnBoard) ?? steps.find((s) => s.showOnBoard) ?? steps[0];
   if (!first) return board;
   return { ...board, kots: [...board.kots, ...pendingKotCards(pending, first.id, first.code)] };
+}
+
+/**
+ * Unprinted KOTs page (2026-12-07): the queued orders whose KOT has not printed
+ * on this computer yet, after the database's rows. Oldest first, like the
+ * database list; their id is pendingId(requestId), so Print KOT prints them
+ * from the queue.
+ */
+export function withPendingUnprintedKots(rows: UnprintedKot[], pending: PendingOrder[]): UnprintedKot[] {
+  const extra: UnprintedKot[] = pending
+    .filter((p) => !p.kotPrinted)
+    .map((p) => ({
+      orderId: pendingId(p.requestId),
+      orderNumber: 0,
+      orderType: p.orderType,
+      ...(p.tableNumber ? { tableNumber: p.tableNumber } : {}),
+      ...(p.customerName ? { customerName: p.customerName } : {}),
+      ...(p.notes ? { specialNotes: p.notes } : {}),
+      placedAt: p.createdAt,
+      orderSource: p.kind === 'phone' ? 'mobile' : 'pos',
+      items: p.items.map((i) => ({ name: i.name, quantity: i.quantity, ...(i.note ? { note: i.note } : {}) })),
+      pendingRef: p.ref,
+    }));
+  if (extra.length === 0) return rows;
+  return [...rows, ...extra].sort((a, b) => Date.parse(a.placedAt) - Date.parse(b.placedAt));
 }

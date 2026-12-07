@@ -587,9 +587,14 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
                     return (
                       <tr key={r.orderId} className={styles.pendingRow}>
                         <td className={styles.orderIdCell}>
-                          {r.orderType === DINE_IN_ORDER_TYPE ? `Table ${r.tableNumber ?? '—'}` : pending.ref}
+                          {/* {r.orderType === DINE_IN_ORDER_TYPE ? `Table ${r.tableNumber ?? '—'}` : pending.ref} */}
+                          <button className={styles.linkBtn} onClick={() => openDetail(r)}>
+                          {r.orderType === DINE_IN_ORDER_TYPE
+                            ? `Table ${r.tableNumber ?? '—'}`
+                            : pending.ref}
+                          </button>
                         </td>
-                        <td>{pending.invoiceRef ?? '—'}</td>
+                        <td>{displayInvoiceNumber(pending.invoiceRef!) ?? '—'}</td>
                         <td>{r.orderType}</td>
                         <td>
                           <span className={`${styles.sourceBadge} ${r.orderSource === 'mobile' ? styles.sourceMobile : styles.sourcePos}`}>
@@ -600,17 +605,17 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
                         <td>{r.itemCount}</td>
                         <td>{r.discountAmount > 0 ? `− ${formatCurrency(r.discountAmount)}` : '—'}</td>
                         <td title="Estimate: the database works out the final total when the order is synced">≈ {formatCurrency(r.totalAmount)}</td>
-                        <td colSpan={3}>
+                        <td>
                           <span
                             className={styles.pendingBadge}
                             title="Saved on this computer and not in the database yet. Print, edit, complete and cancel work once it is synced. See Order sync."
                           >
                             {r.status === 'completed' ? 'Completed · ' : ''}
                             {pending.state === 'failed'
-                              ? `Not placed · ${pending.ref}`
+                              ? `Not placed`
                               : pending.waitingForConnection
-                                ? `Not synced · offline · ${pending.ref}`
-                                : `Not synced yet · ${pending.ref}`}
+                                ? `Not synced · offline`
+                                : `Not synced yet`}
                           </span>
                         </td>
                         <td>

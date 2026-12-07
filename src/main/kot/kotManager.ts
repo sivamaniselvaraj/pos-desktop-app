@@ -1,6 +1,8 @@
 import { db, offline } from '../data';
-import { listPendingOrders } from '../sync/orderQueue';
-import { withPendingKots } from '../sync/pendingOrdersCore';
+import { listPendingOrders, printQueuedKot } from '../sync/orderQueue';
+import { isPendingId, withPendingKots, withPendingUnprintedKots } from '../sync/pendingOrdersCore';
+import { moveKotItemsOrQueue, noteBoardForActions, queuedActions } from '../sync/orderActions';
+import { pendingRequestId, withActionsOnBoard } from '../sync/orderActionsCore';
 import { orderManager } from '../orderManager';
 import { printQueue } from '../printQueueManager';
 import { PRINT_KOT_ONLY, type KotBoard, type KotWorkflow, type UnprintedKot } from '../../shared/types';
@@ -27,13 +29,17 @@ export async function getKotBoard(userId:string): Promise<KotBoard> {
       if (pending.length === 0) throw err;
       board = await boardFromWorkflow(); // no saved copy yet: the steps from the saved workflow
     }
-    return withPendingKots(board, await listPendingOrders());
+  // ...and KOT moves made offline that are still waiting to be sent (docs/ORDER_QUEUE.md "Order actions offline").
+  const out = withActionsOnBoard(withPendingKots(board, await listPendingOrders()), queuedActions());
+  noteBoardForActions(out);
+  return out;
 }
 
 /** An empty board with the outlet's steps (from the saved workflow), for the queued orders when no board copy exists. */
 async function boardFromWorkflow(): Promise<KotBoard> {
   const w = await db.kots.getWorkflow();
   const steps = w.steps.filter((s) => s.id);
+  const start = Math.max(steps.findIndex((s) => s.isInitial), 0);
   return {
     now: new Date().toISOString(),
     statuses: steps.map((s, i) => ({
@@ -63,7 +69,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function checkItemMove(orderId: string, itemIds: string[], toStatusId: string, fromStatusId: string): string[] {
   if (!orderId || !toStatusId || !fromStatusId) throw new Error('Choose the order and the step to move it to.');
-  const ids = [...new Set(Array.isArray(itemIds) ? itemIds : [])].filter((id) => typeof id === 'string' && UUID.test(id));
+  // Dishes of an order still in the queue have ids "pending:<request id>:<line>".
+  const pendingOrder = isPendingId(orderId);
+  const ids = [...new Set(Array.isArray(itemIds) ? itemIds : [])].filter(
+    (id) => typeof id === 'string' && (UUID.test(id) || (pendingOrder && id.startsWith(`${orderId}:`))),
+  );
   if (ids.length === 0) throw new Error('Choose the dishes to move.');
   if (ids.length > 200) throw new Error('Too many dishes in one move.');
   return ids;
@@ -72,7 +82,8 @@ function checkItemMove(orderId: string, itemIds: string[], toStatusId: string, f
 /** KDS board: move only these dishes of the order. The order's card moves when all its live dishes have moved. */
 export function moveKotItems(orderId: string, itemIds: string[], toStatusId: string, fromStatusId: string, userId:string): Promise<void> {
   const ids = checkItemMove(orderId, itemIds, toStatusId, fromStatusId);
-  return db.kots.moveItems(orderId, ids, toStatusId, fromStatusId, userId);
+  return moveKotItemsOrQueue(orderId, ids, toStatusId, fromStatusId, userId);
+  //return db.kots.moveItems(orderId, ids, toStatusId, fromStatusId, userId);
 }
 
 export function getKotWorkflow(): Promise<KotWorkflow> {
@@ -85,11 +96,29 @@ export function saveKotWorkflow(w: KotWorkflow): Promise<void> {
   for (const s of w.steps) {
     if (!s.name?.trim()) throw new Error('Every step needs a name.');
   }
+  const starts = w.steps.filter((s) => s.isInitial).length;
+  if (starts > 1) throw new Error('Only one step can be the starting step.');
+  if (w.steps[w.steps.length - 1].isInitial) throw new Error('The last step cannot be the starting step.');
   return db.kots.saveWorkflow(w);
 }
 
-export function getUnprintedKots(): Promise<UnprintedKot[]> {
-  return db.orders.listUnprintedKots();
+/**
+ * The Unprinted KOTs page. Online: the database's list. Offline: the last copy
+ * saved on this computer (marked waitsForConnection, since printing those needs
+ * the database), or nothing when there is no copy. Either way the orders still
+ * in this computer's queue whose KOT has not printed are added
+ * (docs/ORDER_QUEUE.md "Unprinted KOTs offline").
+ */
+export async function getUnprintedKots(): Promise<UnprintedKot[]> {
+  let rows: UnprintedKot[];
+  try {
+    rows = await db.orders.listUnprintedKots();
+  } catch (err) {
+    if (!offline.monitor.isOffline()) throw err;
+    rows = [];
+  }
+  if (offline.monitor.isOffline()) rows = rows.map((r) => ({ ...r, waitsForConnection: true }));
+  return withPendingUnprintedKots(rows, await listPendingOrders());
 }
 
 /**
@@ -100,7 +129,14 @@ export function getUnprintedKots(): Promise<UnprintedKot[]> {
  */
 export async function printKotNow(orderId: string): Promise<string> {
   if (!orderId) throw new Error('Choose an order to print.');
-  const result = await printQueue.enqueue(() => orderManager.handleIncoming(orderId, PRINT_KOT_ONLY));
+  const requestId = pendingRequestId(orderId);
+  if (requestId) {
+    // An order still in this computer's queue: its KOT prints from the queue, no database needed.
+    const r = await printQueuedKot(requestId);
+    if (!r.ok) throw new Error(r.message);
+    return r.message;
+  }
+  const result = await printQueue.enqueue(() => orderManager.handleIncoming(orderId, 'kot'));
   if (!result.success) throw new Error(result.message || 'Print failed');
   return result.message;
 }

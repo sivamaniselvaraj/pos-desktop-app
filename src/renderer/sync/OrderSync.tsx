@@ -8,6 +8,7 @@ import { durationText, queueStateText } from './orderQueue';
 import { shortTime } from '../offline/offline';
 import { useScreenTiming } from '../lib/timing';
 import styles from './styles/OrderSync.module.css';
+import { displayInvoiceNumber } from '../lib/format';
 
 type Filter = 'all' | 'offline' | 'failed';
 
@@ -25,7 +26,7 @@ function connectionText(state: string | undefined): { text: string; tone: 'ok' |
 }
 
 function numbers(e: { offlineOrderRef: string | null; offlineInvoiceRef: string | null }) {
-  return e.offlineOrderRef ? `${e.offlineOrderRef} · ${e.offlineInvoiceRef ?? '—'}` : '—';
+  return e.offlineOrderRef ? `${e.offlineOrderRef} · ${displayInvoiceNumber(e.offlineInvoiceRef ?? '—')}` : '—';
 }
 
 /**
@@ -284,7 +285,7 @@ export function OrderSyncPage() {
                     {e.outcome === 'placed' ? (
                       <>
                         <strong>#{e.orderNumber ?? '—'}</strong>
-                        <span className={styles.muted}> · {e.invoiceNumber ?? '—'}</span>
+                        <span className={styles.muted}> · {displayInvoiceNumber(e.invoiceNumber ?? '—')}</span>
                       </>
                     ) : (
                       <>

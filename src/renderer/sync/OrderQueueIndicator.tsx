@@ -4,6 +4,7 @@ import { useOrderQueue, useOrderQueueEvents } from './useOrderQueue';
 import { queueStateText } from './orderQueue';
 import { shortTime } from '../offline/offline';
 import styles from './styles/OrderQueueIndicator.module.css';
+import { displayInvoiceNumber } from '../lib/format';
 
 /**
  * Header pill for the order queue (docs/ORDER_QUEUE.md): hidden while no
@@ -104,7 +105,7 @@ export function OrderQueueIndicator({ onOpenPage }: { onOpenPage?: () => void })
                   </div>
                   {j.offlineOrderRef && (
                     <div className={styles.error}>
-                      Temporary numbers: order {j.offlineOrderRef}, invoice {j.offlineInvoiceRef ?? '—'}
+                      Temporary numbers: order {j.offlineOrderRef}, invoice {displayInvoiceNumber(j.offlineInvoiceRef!) ?? '—'}
                     </div>
                   )}
                   {j.lastError && <div className={styles.error}>{j.lastError}</div>}

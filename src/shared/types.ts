@@ -230,6 +230,14 @@ export interface UnprintedKot {
   /** Name of the phone, when placed from mobile. */
   deviceName?: string;
   items: { name: string; quantity: number; note?: string }[];
+  /**
+   * Offline (2026-12-07, docs/ORDER_QUEUE.md "Unprinted KOTs offline"): an order still in this
+   * computer's queue. orderId is "pending:<request id>", orderNumber is 0 and this is its
+   * temporary number ("off-118"); Print KOT prints it here (printQueuedKot).
+   */
+  pendingRef?: string;
+  /** A database order shown from this computer's copy while offline: it prints once the connection is back. */
+  waitsForConnection?: boolean;
 }
 
 export interface PrintOrderResponse {
