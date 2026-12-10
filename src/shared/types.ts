@@ -341,6 +341,14 @@ export interface OrderListRow {
   kitchen?: OrderKitchen | null;
   /** Set on an order still in this computer's queue (not in the database yet): read-only, orderId is "pending:<request id>". */
   pendingSync?: PendingSyncMark;
+  /**
+   * Orders of this row's bill still in this computer's queue (2026-12-10, the
+   * list groups queued orders by bill number too): on a database row they are
+   * queued rounds of the same bill, counted in orderCount, itemCount and the
+   * totals; on a queued row (pendingSync) they are all of its queued orders,
+   * oldest first. Absent when the row has none or is a single queued order.
+   */
+  pendingOrders?: PendingSyncMark[];
 }
 /** Live dishes (by quantity) per order_items.status for an Orders list row, plus how many were not yet sent to the kitchen printer. */
 export interface OrderKitchen {

@@ -127,19 +127,89 @@ export function pendingForFilter(pending: PendingOrder[], filter: OrderListFilte
   });
 }
 
+/** Where the orders of a row were placed, once queued orders join it. */
+function joinSource(a: OrderListRow['orderSource'], ps: PendingOrder[]): OrderListRow['orderSource'] {
+  const kinds = new Set<string>([a, ...ps.map((p) => (p.kind === 'phone' ? 'mobile' : 'pos'))]);
+  return kinds.size > 1 || kinds.has('mixed') ? 'mixed' : a;
+}
+
+/** A row with queued orders of the same bill added: totals and item counts summed, the queued orders listed. */
+function joinPending(row: OrderListRow, ps: PendingOrder[]): OrderListRow {
+  const sum = (f: (p: PendingOrder) => number) => ps.reduce((n, p) => n + f(p), 0);
+  return {
+    ...row,
+    orderSource: joinSource(row.orderSource, ps),
+    itemCount: row.itemCount + sum(itemCount),
+    subtotalAmount: round2(row.subtotalAmount + sum((p) => p.subtotal)),
+    taxAmount: round2(row.taxAmount + sum((p) => p.tax)),
+    containerChargeAmount: round2(row.containerChargeAmount + sum((p) => p.containerCharge)),
+    discountAmount: round2(row.discountAmount + sum((p) => p.discountAmount)),
+    totalAmount: round2(row.totalAmount + sum((p) => p.total)),
+    orderCount: row.orderCount + ps.length,
+    pendingOrders: [...(row.pendingOrders ?? []), ...ps.map(markOf)],
+  };
+}
+
 /**
- * The Orders list page with the queued orders that fit the filter: on page 1,
- * newest first above the database's rows (the list is newest first); the
- * total counts them on every page.
+ * The queued orders grouped by bill number (2026-12-10): orders that share a
+ * bill number make one group, oldest first; an order with no bill number is a
+ * group of its own. Groups come newest first (by their newest order).
+ */
+export function pendingByInvoice(pending: PendingOrder[]): PendingOrder[][] {
+  const groups = new Map<string, PendingOrder[]>();
+  for (const p of [...pending].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))) {
+    const key = p.invoiceRef ?? pendingId(p.requestId);
+    const list = groups.get(key) ?? [];
+    list.push(p);
+    groups.set(key, list);
+  }
+  const newest = (ps: PendingOrder[]) => Date.parse(ps[ps.length - 1].createdAt);
+  return [...groups.values()].sort((a, b) => newest(b) - newest(a));
+}
+
+/**
+ * One Orders list row for a group of queued orders with the same bill number:
+ * the first (oldest) order's row with the others added; `pendingSync` is its
+ * newest order's mark (its id is the one Print uses), `pendingOrders` all of
+ * them. A single order keeps the plain row.
+ */
+export function pendingGroupRow(ps: PendingOrder[]): OrderListRow {
+  const newest = ps[ps.length - 1];
+  if (ps.length === 1) return pendingListRow(newest);
+  const first = pendingListRow(ps[0]);
+  const row = joinPending({ ...first, pendingOrders: [first.pendingSync!] }, ps.slice(1));
+  return { ...row, orderId: pendingId(newest.requestId), pendingSync: markOf(newest) };
+}
+
+/**
+ * The Orders list page with the queued orders that fit the filter, grouped by
+ * bill number like the database's rows (2026-12-10). On page 1: a queued
+ * order whose bill is on the page (a round added to a table's running bill)
+ * joins that row, and the row moves to the top; the other queued orders make
+ * one row per bill. Rows with queued orders come first, newest first (the list
+ * is newest first). The total counts the added rows on every page.
  */
 export function withPendingRows(page: OrderListPage, pending: PendingOrder[], filter: OrderListFilter): OrderListPage {
   const fit = pendingForFilter(pending, filter);
   if (fit.length === 0) return page;
-  const rows =
-    filter.page <= 1
-      ? [...fit.map(pendingListRow).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)), ...page.rows]
-      : page.rows;
-  return { rows, totalRows: page.totalRows + fit.length };
+  const groups = pendingByInvoice(fit);
+  if (filter.page > 1) return { rows: page.rows, totalRows: page.totalRows + groups.length };
+  const joined = new Set<OrderListRow>();
+  const top: OrderListRow[] = [];
+  for (const ps of groups) {
+    const inv = ps[0].invoiceRef;
+    const row = inv ? page.rows.find((r) => !r.pendingSync && r.invoiceNumber === inv && !joined.has(r)) : undefined;
+    if (row) {
+      joined.add(row);
+      top.push(joinPending(row, ps));
+    } else {
+      top.push(pendingGroupRow(ps));
+    }
+  }
+  return {
+    rows: [...top, ...page.rows.filter((r) => !joined.has(r))],
+    totalRows: page.totalRows + groups.length - joined.size,
+  };
 }
 
 /** Takeaway tab cards for queued pickup orders. */

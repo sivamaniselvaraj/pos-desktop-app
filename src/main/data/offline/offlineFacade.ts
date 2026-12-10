@@ -114,8 +114,12 @@ export const OFFLINE_MESSAGE = 'No internet connection. This needs the database;
 export const NOT_SAVED_MESSAGE =
   'No internet connection, and this has not been saved on this computer yet. Try again when the connection is back.';
 
-export const SIGN_IN_OFFLINE_MESSAGE =
-  'No internet connection. Signing in needs the internet in this version; try again when the connection is back.';
+/** What the wrapped auth.signIn answers when the database cannot be reached; auth/authManager.ts then signs in offline. */
+export const SIGN_IN_OFFLINE_MESSAGE = 'No internet connection: the database cannot be reached.';
+
+/** While a user signed in offline is not yet confirmed by the database (docs/OFFLINE_SIGN_IN.md). */
+export const SIGNED_IN_OFFLINE_MESSAGE =
+  'Signed in without internet: this needs the database and works once your sign-in is checked online, a few seconds after the connection is back.';
 
 export class OfflineError extends Error {
   readonly offline = true;
@@ -139,6 +143,12 @@ type AnyFn = (...args: unknown[]) => unknown;
 
 export class OfflineFacade {
   private currentUserId: string | null = null;
+  /**
+   * True while the signed-in user signed in offline and the database has not
+   * confirmed them yet (no database session). Everything but auth then works
+   * as if offline, so a read made without a session never overwrites the copy.
+   */
+  private unconfirmed = false;
   private wrapped = new WeakMap<object, object>();
   private readonly log: (msg: string) => void;
 
@@ -152,6 +162,20 @@ export class OfflineFacade {
 
   get currentUser(): string | null {
     return this.currentUserId;
+  }
+
+  setSessionUnconfirmed(value: boolean): void {
+    this.unconfirmed = value;
+  }
+
+  /** The signed-in user has no database session yet (signed in offline). */
+  get sessionUnconfirmed(): boolean {
+    return this.unconfirmed;
+  }
+
+  /** Offline, or signed in offline and not confirmed yet: only the copy may answer. */
+  private copyOnly(repo: string): boolean {
+    return this.deps.monitor.isOffline() || (this.unconfirmed && repo !== 'auth');
   }
 
   /** The repository with every method wrapped (cached per repository object). */
@@ -168,7 +192,7 @@ export class OfflineFacade {
       const id = `${repoName}.${method}`;
       if (PASS_THROUGH.has(id)) out[method] = fn;
       else if (MIRRORED[repoName]?.[method]) out[method] = this.mirrored(repoName, method, MIRRORED[repoName][method], fn);
-      else out[method] = this.guarded(fn);
+      else out[method] = this.guarded(repoName, fn);
     }
     if (repoName === 'auth') this.trackUser(out);
     this.wrapped.set(repo, out);
@@ -201,8 +225,9 @@ export class OfflineFacade {
   }
 
   /** Not mirrored: always the database; a failure while the connection is down gets the clear message. */
-  private guarded(fn: AnyFn): AnyFn {
+  private guarded(repo: string, fn: AnyFn): AnyFn {
     return async (...args: unknown[]) => {
+      if (this.unconfirmed && repo !== 'auth') throw new OfflineError(SIGNED_IN_OFFLINE_MESSAGE);
       try {
         return await fn(...args);
       } catch (err) {
@@ -246,7 +271,8 @@ export class OfflineFacade {
         return snap.payload;
       };
 
-      if (usable && this.deps.monitor.isOffline()) return fromCopy();
+      if (usable && this.copyOnly(repo)) return fromCopy();
+      if (this.unconfirmed && repo !== 'auth') throw new OfflineError(NOT_SAVED_MESSAGE);
 
       let result: unknown;
       try {

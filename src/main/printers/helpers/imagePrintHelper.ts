@@ -7,6 +7,7 @@ import { app, BrowserWindow } from 'electron';
 import { config } from '../../config';
 import { PAPER_MM } from './htmlPrintHelper';
 import { getPrinters } from '../printerManager';
+import { loadPrintPage } from './printPage';
 import { PrintTimeoutError, withTimeout } from '../printQueueManager';
 
 /**
@@ -125,18 +126,6 @@ interface Dots {
   data: Buffer;
 }
 
-let jobFile: string | null = null;
-
-async function writeJobFile(html: string): Promise<string> {
-  if (!jobFile) {
-    const dir = path.join(app.getPath('temp'), 'virunthagam-pos-print');
-    await fs.mkdir(dir, { recursive: true });
-    jobFile = path.join(dir, 'image-job.html');
-  }
-  await fs.writeFile(jobFile, html, 'utf8');
-  return jobFile;
-}
-
 const PAINTED_JS = `Promise.race([
   (document.fonts ? document.fonts.ready : Promise.resolve()).then(
     () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))),
@@ -167,7 +156,7 @@ export async function renderToDots(html: string): Promise<Dots> {
   try {
     win.setContentSize(DOTS, SLICE);
     try {
-      await win.loadFile(await writeJobFile(html));
+        await loadPrintPage(win, html, 'image', 'image-job');
     } catch (err) {
       const raw = err instanceof Error ? err.message : String(err);
       throw new Error(
@@ -283,8 +272,19 @@ function sendTcp(address: string, bytes: Buffer): Promise<void> {
 // Fixed script: the printer name and data file arrive as environment variables.
 const RAW_PRINT_PS = String.raw`
 $ErrorActionPreference = 'Stop'
+$name = $env:VPOS_PRINTER
+function Get-VposPrinterInfo {
+  try { $p = Get-Printer -Name $name; "driver '" + $p.DriverName + "', port '" + $p.PortName + "'" }
+  catch { 'driver and port unknown' }
+}
+function Fail([string]$msg) {
+  [Console]::Error.WriteLine('VPOS: ' + $msg + ' (' + (Get-VposPrinterInfo) + ')')
+  exit 1
+}
+try {
 Add-Type -TypeDefinition @"
 using System;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 public static class VposRawPrint {
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -299,7 +299,11 @@ public static class VposRawPrint {
   [DllImport("winspool.drv", SetLastError = true)] static extern bool EndPagePrinter(IntPtr h);
   [DllImport("winspool.drv", SetLastError = true)]
   static extern bool WritePrinter(IntPtr h, byte[] b, int count, out int written);
-  public static void Send(string name, byte[] data) {
+  static Exception Win(string step) {
+    int code = Marshal.GetLastWin32Error();
+    return new Exception(step + " failed: " + new Win32Exception(code).Message + " (Windows error " + code + ")");
+  }
+  public static int Send(string name, byte[] data) {
     IntPtr h;
     if (!OpenPrinter(name, out h, IntPtr.Zero)) throw new Exception("OpenPrinter failed, Windows error " + Marshal.GetLastWin32Error());
     try {
@@ -320,6 +324,8 @@ public static class VposRawPrint {
 "@
 [VposRawPrint]::Send($env:VPOS_PRINTER, [System.IO.File]::ReadAllBytes($env:VPOS_FILE))
 `;
+/** -EncodedCommand: base64 of UTF-16LE. Avoids quoting the script through the Windows command line. */
+const encodePowerShell = (script: string) => Buffer.from(script, 'utf16le').toString('base64');
 
 async function sendSpooler(name: string, bytes: Buffer): Promise<void> {
   const known =
@@ -334,20 +340,29 @@ async function sendSpooler(name: string, bytes: Buffer): Promise<void> {
   await fs.mkdir(dir, { recursive: true });
   const file = path.join(dir, 'image-job.bin');
   await fs.writeFile(file, bytes);
+
+  if (process.platform !== 'win32') {
+    try {
+      await execFileAsync('lp', ['-d', name, '-o', 'raw', file], { timeout: 25_000 });
+    } catch (err) {
+      const e = err as { stderr?: string };
+      throw new Error(`lp refused the job (${String(e.stderr ?? err).trim().slice(0, 200)}).`);
+    }
+    return;
+  }
+
   try {
-    if (process.platform === 'win32') {
-      await execFileAsync(
+    const { stdout } = await execFileAsync(
         'powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', RAW_PRINT_PS],
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encodePowerShell(RAW_PRINT_PS)],
         {
           env: { ...process.env, VPOS_PRINTER: name, VPOS_FILE: file },
           windowsHide: true,
           timeout: 25_000,
         },
       );
-    } else {
-      await execFileAsync('lp', ['-d', name, '-o', 'raw', file], { timeout: 25_000 });
-    }
+    const warn = /VPOS-WARN: ([^\r\n]+)/.exec(stdout)?.[1];
+    if (warn) console.warn(`[imagePrint] ${name}: ${warn}`);
   } catch (err) {
     const e = err as { stderr?: string; message?: string };
     const detail =

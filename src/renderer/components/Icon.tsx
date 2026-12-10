@@ -37,7 +37,9 @@ type IconName =
   | 'kdsIcon'
   | 'kotIcon'
   | 'upload'
-  | 'bell';
+  | 'bell'
+  | 'cloudOff'
+  | 'cloudUpload';
 
 interface IconProps {
   name: IconName;
@@ -403,13 +405,28 @@ const paths: Record<IconName, ReactElement> = {
     <>
       <text x="0" y="15" stroke="currentColor" strokeWidth="1" fill="currentColor" fontSize="12">KOT</text>
     </>
-  ),// Arrow out of a tray (upload a file).
+  ),
+  // Arrow out of a tray (upload a file).
   upload: (
     <>
       <path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
       <polyline fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" points="17 8 12 3 7 8" />
       <line x1="12" y1="3" x2="12" y2="15" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
     </>
+  ),
+  // Sync status (Orders list, 2026-12-10): not synced yet (cloud with an up arrow) and offline (crossed-out cloud).
+  cloudUpload: (
+    <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3" />
+      <polyline points="16 16 12 12 8 16" />
+      <line x1="12" y1="12" x2="12" y2="21" />
+    </g>
+  ),
+  cloudOff: (
+    <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M22.61 16.95A5 5 0 0 0 18 10h-1.26a8 8 0 0 0-7.05-6M5 5a8 8 0 0 0 4 15h9a5 5 0 0 0 1.7-.3" />
+      <line x1="1" y1="1" x2="23" y2="23" />
+    </g>
   ),
 };
 

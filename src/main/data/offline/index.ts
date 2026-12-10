@@ -19,7 +19,7 @@ import { OfflineFacade } from './offlineFacade';
 
 export type { ConnectivitySnapshot, ConnectivityState } from './connectivity';
 export type { LocalStoreInfo } from './localStore';
-export { OfflineError, OFFLINE_MESSAGE } from './offlineFacade';
+export { OfflineError, OFFLINE_MESSAGE, SIGN_IN_OFFLINE_MESSAGE, SIGNED_IN_OFFLINE_MESSAGE } from './offlineFacade';
 
 const KEY_FILE = 'local-store.key';
 
@@ -102,6 +102,16 @@ export class OfflineMode {
       this.storeError = err instanceof Error ? err.message : String(err);
       console.error('[offline] the local database could not be opened; offline mode is off:', this.storeError);
     }
+  }
+
+  /**
+   * The app works from this computer's copy: the database cannot be reached,
+   * or the signed-in user signed in offline and is not confirmed by the
+   * database yet (docs/OFFLINE_SIGN_IN.md). Use this, not monitor.isOffline(),
+   * to decide whether to send or read online.
+   */
+  workingOffline(): boolean {
+    return this.monitor.isOffline() || this.facade.sessionUnconfirmed;
   }
 
   closeStore(): void {

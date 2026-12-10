@@ -1,10 +1,9 @@
-import { app, BrowserWindow } from 'electron';
-import { promises as fs } from 'fs';
-import path from 'path';
+import { BrowserWindow } from 'electron';
 import { taxBillLines } from '../../../shared/orderTotals';
 import { DINE_IN_ORDER_TYPE, PICK_UP_ORDER_TYPE, type FoodOrder } from '../../../shared/types';
 import { billFooterLines, billHeaderLines, getPrinters } from '../printerManager';
 import { PrintTimeoutError, withTimeout } from '../printQueueManager';
+import { loadPrintPage } from './printPage';
 
 /**
  * htmlPrint.ts
@@ -238,6 +237,14 @@ const PAINTED_JS = `Promise.race([
 ])`;
 const PAINT_SETTLE_MS = 150;
 
+// The HTML method depends on the printer's Windows driver. When Windows set the
+// printer up with its own network driver (IPP class driver / WSD port), jobs can
+// fail or "print" blank (2026-11-12, RP3200 plus(E)).
+const HTML_PRINT_HINT =
+  'Check the printer shows as Ready in Windows (Printers & scanners) and uses the maker\'s driver ' +
+  '(Printer properties > Advanced), not "Microsoft IPP Class Driver". The Image method with the ' +
+  'printer\'s IP address avoids the driver completely.';
+
 function getPrintWindow(): BrowserWindow {
   if (printWindow && !printWindow.isDestroyed()) return printWindow;
   const win = new BrowserWindow({
@@ -336,24 +343,9 @@ function closeWindow(win: BrowserWindow): void {
   if (!win.isDestroyed()) win.destroy();
 }
 
-// The page is written to a temp file and loaded with loadFile. It used to be
-// loaded as a data: URL, which failed with ERR_FAILED (-2) on a Windows PC
-// (2026-11-03) and put the whole encoded page into the error and the log.
-let jobFile: string | null = null;
-
-async function writeJobFile(html: string): Promise<string> {
-  if (!jobFile) {
-    const dir = path.join(app.getPath('temp'), 'virunthagam-pos-print');
-    await fs.mkdir(dir, { recursive: true });
-    jobFile = path.join(dir, 'print-job.html');
-  }
-  await fs.writeFile(jobFile, html, 'utf8');
-  return jobFile;
-}
-
 async function renderAndPrint(win: BrowserWindow, html: string, name: string): Promise<void> {
   try {
-    await win.loadFile(await writeJobFile(html));
+    await loadPrintPage(win, html, `html ${name}`, 'print-job');
   } catch (err) {
     // Keep the message short: the loader error can carry the whole URL.
     const raw = err instanceof Error ? err.message : String(err);
@@ -375,7 +367,7 @@ async function renderAndPrint(win: BrowserWindow, html: string, name: string): P
   await new Promise<void>((resolve, reject) => {
     win.webContents.print(
       {
-        //silent: true,
+        silent: true,
         deviceName: name,
         printBackground: true,
         color: false, // thermal printers are black and white
@@ -387,7 +379,7 @@ async function renderAndPrint(win: BrowserWindow, html: string, name: string): P
       },
       (success, reason) => {
         if (success) resolve();
-        else reject(new Error(`Printing to "${name}" failed${reason ? `: ${reason}` : ''}.`));
+        else reject(new Error(`Printing to "${name}" failed${reason ? `: ${reason}` : ''}. ${HTML_PRINT_HINT}`));
       },
     );
   });

@@ -21,11 +21,12 @@ import styles from '../styles/OrdersList.module.css';
 import { formatMoney as formatCurrency, displayInvoiceNumber } from '../lib/format';
 import { useLiveChange } from '../live/useLiveChange';
 import { PENDING_ORDER_PREFIX } from '@shared/orderQueueTypes';
+import { SyncStatusIcon } from '../components/SyncStatusIcon';
 
 
 const PAGE_SIZE = 25;
 // How often the list refreshes itself, so the Kitchen pills stay current.
-const AUTO_REFRESH_MS = 10_000;
+const AUTO_REFRESH_MS = 30_000;
 
 // list_orders() no longer counts the outlet's whole history (that count was
 // the linear cost that made it time out on large datasets) — it counts only
@@ -105,7 +106,7 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
   >(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelApproval, setCancelApproval] = useState(false);
-    // Server time minus this computer's time, from the last list read.
+  // Server time minus this computer's time, from the last list read.
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
@@ -113,7 +114,6 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
   const reloadAgain = useRef(false);
   const seq = useRef(0);
   const lastFullAt = useRef(0);
-  const rowsRef = useRef<OrderListRow[]>([]);
   const [refreshFailed, setRefreshFailed] = useState(false);
 
   const totalPages = Math.max(1, Math.ceil(totalRows / PAGE_SIZE));
@@ -616,11 +616,17 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
                             title="Saved on this computer and not in the database yet. Print, edit, complete and cancel work once it is synced. See Order sync."
                           >
                             {r.status === 'completed' ? 'Completed · ' : ''}
-                            {pending.state === 'failed'
-                              ? `Not placed`
-                              : pending.waitingForConnection
-                                ? `Not synced · offline`
-                                : `Not synced yet`}
+                            {pending.state === 'failed' ? (
+                              <span
+                                className={styles.pendingBadge}
+                                title="The database refused this order. See Order sync."
+                              >
+                                Not placed
+                              </span>
+                            ) : (
+                              // Offline / not synced yet: an icon, the words in its tooltip (2026-12-10).
+                              <SyncStatusIcon marks={r.pendingOrders ?? [pending]} />
+                            )}
                           </span>
                         </td>
                         <td>

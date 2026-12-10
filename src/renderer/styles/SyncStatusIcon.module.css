@@ -1,0 +1,30 @@
+/* SyncStatusIcon: queued orders on the Orders list (offline / not synced yet). Status colours stay fixed. */
+.syncIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 14px;
+  border: 1px solid currentColor;
+  vertical-align: middle;
+  cursor: help;
+}
+
+.syncing {
+  color: #b45309;
+  background: #fef3c7;
+}
+
+.offline {
+  color: #b91c1c;
+  background: #fee2e2;
+}
+
+.count {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}

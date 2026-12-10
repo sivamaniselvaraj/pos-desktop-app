@@ -1,5 +1,5 @@
 import { PRINT_KOT_ONLY } from '../../shared/types';
-import { db } from '../data';
+import { db, offline } from '../data';
 import { orderManager } from '../orderManager';
 import { printQueue } from '../printers/printQueueManager';
 
@@ -38,6 +38,10 @@ let running = false; // guards against a slow cycle overlapping the next tick
 
 export async function reconcilePendingKots(): Promise<void> {
   if (running) return; // previous cycle still in flight — skip this tick rather than pile up
+  // Offline the discovery query can only fail: skip quietly. KOTs of orders placed
+  // offline print from the order queue (docs/ORDER_QUEUE.md); the sweep resumes
+  // with the connection.
+  if (offline.workingOffline()) return;
   running = true;
 
   try {
