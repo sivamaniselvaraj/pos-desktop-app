@@ -4,6 +4,7 @@ import { useConfirm } from '../context/ConfirmContext';
 import { Toast } from '../components/Toast';
 import { Icon } from '../components/Icon';
 import { useAuth } from '../auth/AuthContext';
+import { useLiveChange } from '../live/useLiveChange';
 import { TableFormModal, TABLE_STATUSES } from './TableFormModal';
 import type { ManagedTable, ManagedTableStatus, SaveManagedTablePayload } from '@shared/types';
 import shared from '../styles/shared.module.css';
@@ -61,6 +62,10 @@ export function TablesManagement() {
   useEffect(() => {
     load();
   }, []);
+
+  // Occupied / available follows orders placed here or elsewhere, including
+  // orders still in this computer's queue (docs/ORDER_QUEUE.md), without a timer.
+  useLiveChange(['tables', 'orders'], () => void load());
 
   const floors = useMemo(
     () => Array.from(new Set(tables.map((t) => t.floor).filter(Boolean))).sort(),
@@ -149,17 +154,15 @@ export function TablesManagement() {
 
 
   return (
-    <div className={tStyles.page}>
-      <div className={tStyles.main}>
-        <div className={tStyles.header}>
+    <div className={shared.adminPage}>
+      <div className={shared.listHeader}>
         <h2>Tables</h2>
-
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div className={shared.rowActions}>
           <button className={tStyles.refreshBtn} onClick={load} disabled={loading} title="Refresh">
-            <Icon name="refresh" size={16} /> {loading ? 'Refreshing…' : 'Refresh'}
+            <Icon name="refresh" size={14} /> {loading ? 'Refreshing…' : 'Refresh'}
           </button>
           {canManage && (
-            <button className={tStyles.addBtn} onClick={() => setFormTable(null)}>
+            <button className={shared.addBtn} onClick={() => setFormTable(null)}>
               <Icon name="plus" size={16} />
               Add Table
             </button>
@@ -220,8 +223,8 @@ export function TablesManagement() {
       </div>
 
       <Toast message={message} />
-      {error && <p className={shared.error}>{error}</p>}
-      {loading && tables.length === 0 && <p className={shared.muted}>Loading tables…</p>}
+      {error && <p className={shared.errorBox}>{error}</p>}
+      {loading && tables.length === 0 && <p className={shared.pageMuted}>Loading tables…</p>}
 
       {!error && (loading ? tables.length > 0 : true) && (
         <table className={shared.dataTable}>
@@ -239,7 +242,7 @@ export function TablesManagement() {
           <tbody>
             {filtered.length === 0 ? (
               <tr>
-                <td colSpan={canManage ? 7 : 6} className={shared.muted}>
+                <td colSpan={canManage ? 7 : 6} className={shared.pageMuted}>
                   {tables.length === 0 ? 'No tables yet — add one.' : 'No tables match these filters.'}
                 </td>
               </tr>
@@ -328,7 +331,7 @@ export function TablesManagement() {
                   </td>
                   {canManage && (
                   <td>
-                    <div className={shared.actions}>
+                    <div className={shared.rowActions}>
                       <button
                         className={shared.iconBtn}
                         title="Edit"
@@ -355,7 +358,6 @@ export function TablesManagement() {
           onClose={() => setFormTable(undefined)}
         />
       )}
-    </div>
     </div>
   );
 }

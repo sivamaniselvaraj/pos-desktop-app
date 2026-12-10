@@ -20,6 +20,7 @@ import shared from '../styles/shared.module.css';
 import styles from '../styles/OrdersList.module.css';
 import { formatMoney as formatCurrency, displayInvoiceNumber } from '../lib/format';
 import { useLiveChange } from '../live/useLiveChange';
+import { PENDING_ORDER_PREFIX } from '@shared/orderQueueTypes';
 
 
 const PAGE_SIZE = 25;
@@ -86,7 +87,8 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
   // (getTableOrderDetail/getTableActivityLog) only for a legacy dine-in
   // order that predates the invoice_number column.
   const [detailInvoiceNumber, setDetailInvoiceNumber] = useState<string | null>(null);
-  const [detailOrders, setDetailOrders] = useState<{ id: string; orderNumber: number }[]>([]);
+  const [detailOrders, setDetailOrders] = useState<{ id: string; orderNumber: number; pendingRef?: string }[]>([]);
+  const [detailNotice, setDetailNotice] = useState<string | undefined>(undefined);
   const [detailItems, setDetailItems] = useState<OrderDetailItem[]>([]);
   const [detailDiscounts, setDetailDiscounts] = useState<OrderDiscountInfo[]>([]);
   // Discount entered straight from the grid (no need to open the item view).
@@ -350,6 +352,7 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
     setDetailOrders(detail.orders);
     setDetailItems(detail.items);
     setDetailDiscounts(detail.discounts ?? []);
+    setDetailNotice(detail.notice);
   }
 
   async function openDetail(row: OrderListRow) {
@@ -383,6 +386,7 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
     setDetailOrders([]);
     setDetailItems([]);
     setDetailDiscounts([]);
+    setDetailNotice(undefined);
   }
 
   // The write itself may throw (wrong approval PIN etc.) — that error
@@ -413,7 +417,8 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
       // A dine-in invoice can hold several rounds; the discount covers every live one.
       const orderIds = row.invoiceNumber
         ? (await window.api.getInvoiceOrderDetail(row.invoiceNumber)).orders
-            .filter((o) => o.status !== 'cancelled')
+            // Orders still in the queue (pending:...) are not in the database yet.
+            .filter((o) => o.status !== 'cancelled' && !o.id.startsWith(PENDING_ORDER_PREFIX))
             .map((o) => o.id)
         : [row.orderId];
       if (orderIds.length === 0) throw new Error('This invoice has no live orders to discount.');

@@ -1,6 +1,6 @@
 import { db, offline } from './data';
 import { listPendingOrders } from './sync/orderQueue';
-import { isPendingId, withPendingRows } from './sync/pendingOrdersCore';
+import { isPendingId, withPendingInvoiceView, withPendingRows } from './sync/pendingOrdersCore';
 import { classifyOrderError } from './sync/orderQueueCore';
 import { completeInvoiceOrQueue, completeOrderOrQueue, mustQueue, noteRowsForActions, queuedActions } from './sync/orderActions';
 import { reprintCardHere, reprintOrderHere } from './sync/offlineBills';
@@ -32,7 +32,10 @@ import {
   type OrderDiscountInfo,
   type ActiveTakeawayList,
   DINE_IN_ORDER_TYPE,
+  InvoiceOrderView,
 } from '../shared/types';
+import { OFFLINE_PREFIX } from './sync/offlineNumbersCore';
+import { menuById } from './orderPricing';
 
 /**
  * ordersListManager.ts
@@ -118,21 +121,85 @@ export async function getInvoiceOrderDetail(
   items: OrderDetailItem[];
   discounts: OrderDiscountInfo[];
 }> {
+  const view = await invoiceViewWithQueued(invoiceNumber);
+  return {
+    orders: view.orders.map((o) => ({ id: o.id, orderNumber: o.orderNumber, status: o.status ?? 'open' })),
+    items: view.items,
+    discounts: view.discounts ?? [],
+  };
+}
+
+/**
+ * The order detail (View / edit) modal in one call: the invoice's orders are
+ * read once, then items and discounts side by side. Two database round trips
+ * in a row; item names come from the menu cache when it has them. The
+ * activity log is not read here (2026-11-27): the modal asks for it with
+ * getOrdersActivityLog only when the user taps "View activity"
+ * (docs/ORDER_DETAIL_MODAL.md).
+ */
+export async function getInvoiceOrderView(invoiceNumber: string): Promise<InvoiceOrderView> {
+  return invoiceViewWithQueued(invoiceNumber);
+}
+
+async function syncedInvoiceView(invoiceNumber: string): Promise<InvoiceOrderView> {
   const orders = await db.orderAdmin.listInvoiceOrders(invoiceNumber);
     if (orders.length === 0) return { orders, items: [], discounts: [] };
   const [items, discounts] = await Promise.all([itemsForOrders(orders), discountsForOrders(orders)]);
   return { orders, items, discounts };
 }
 
-/** Invoice-grouped counterpart to getTableActivityLog — see getInvoiceOrderDetail above. */
-export async function getOrdersActivityLog(invoiceNumber: string): Promise<OrderActivityLogEntry[]> {
-  const orders = await db.orderAdmin.listInvoiceOrders(invoiceNumber);
-  const perOrder = await Promise.all(
-    orders.map(async (o) =>
-      (await db.orderAdmin.getOrderActivityLog(o.id)).map((r) => ({ ...r, orderNumber: o.orderNumber })),
-    ),
+const SYNCED_NOT_SAVED_NOTICE =
+  'No internet connection: the orders of this bill that are already synced were not saved on this computer, so only the orders not synced yet are shown. The rest show when the connection is back.';
+
+/**
+ * The bill's rounds from the database (or this computer's copy) plus its
+ * orders still in the queue (docs/ORDER_DETAIL_MODAL.md "Orders not synced",
+ * 2026-12-07). A temporary bill ("off-...") is not in the database, so only
+ * the queue is read for it. If the database part cannot be read for want of
+ * a connection and the bill has queued orders, those are shown with a notice
+ * instead of an error.
+ */
+async function invoiceViewWithQueued(invoiceNumber: string): Promise<InvoiceOrderView> {
+  const pending = (await listPendingOrders()).filter((p) => p.invoiceRef === invoiceNumber);
+  if (pending.length === 0) return syncedInvoiceView(invoiceNumber);
+  let synced: InvoiceOrderView | null = null;
+  let notice: string | undefined;
+  if (!invoiceNumber.startsWith(OFFLINE_PREFIX)) {
+    try {
+      synced = await syncedInvoiceView(invoiceNumber);
+    } catch (err) {
+      if (!isConnectionError(err)) throw err;
+      notice = SYNCED_NOT_SAVED_NOTICE;
+    }
+  }
+  const menu = menuById();
+  return withPendingInvoiceView(
+    synced,
+    pending,
+    invoiceNumber,
+    (id) => {
+      const m = menu.get(String(id));
+      const price = m ? Number(m.price) : NaN;
+      return Number.isFinite(price) ? price : null;
+    },
+    notice,
   );
-  return perOrder.flat();
+}
+
+/**
+ * The activity log of the rounds the modal already has (ids and numbers from
+ * getInvoiceOrderView), read on demand: one call per round, all at once, so one
+ * database round trip. Access is checked by the database function per order.
+ */
+export async function getOrdersActivityLog(orders: unknown): Promise<OrderActivityLogEntry[]> {
+  if (!Array.isArray(orders) || orders.length > 50) throw new Error('Invalid orders');
+  const list = orders.map((o) => {
+    const r = (o ?? {}) as { id?: unknown; orderNumber?: unknown };
+    if (typeof r.id !== 'string' || !r.id) throw new Error('Invalid orders');
+    return { id: r.id, orderNumber: Number(r.orderNumber) || 0 };
+  });
+  // Orders still in the queue have no log in the database yet.
+  return logForOrders(list.filter((o) => !isPendingId(o.id)));
 }
 
 /**
@@ -258,8 +325,71 @@ export function completeOrder(orderId: string, movedBy: string): Promise<void> {
  * regardless of which one arrived first.
  */
 export async function reprintOrder(invoiceNumber: string): Promise<void> {
+    // Offline, a queued order, or the queue busy: printed from this computer's copy (docs/OFFLINE_BILLS.md).
+    if (mustQueue(invoiceNumber)) return reprintOrderHere(invoiceNumber);
   await printQueue.enqueue(async () => {
     //const order = await db.orders.fetchOrderById(orderId, config.outletId);
     orderManager.handleSettleByNumbers(invoiceNumber, config.outletId);
   });
 }
+/**
+ * Table Dashboard's "duplicate bill" reprint for a settled-awaiting-payment
+ * table card. Unlike reprintOrder above (single order), this reprints the
+ * WHOLE table batch merged together — the same grouping handleSettle used
+ * when it originally printed the bill — so a reprint after multiple rounds
+ * were settled together still shows every order# and every item, not just
+ * whichever single order id the card happened to carry.
+ */
+// export async function reprintTableBill(invoiceNumber: string): Promise<void> {
+//   // Offline, a queued order, or the queue busy: the tile's bill printed from this computer's copy (docs/OFFLINE_BILLS.md).
+//   if (mustQueue(invoiceNumber)) {
+//     const card = findCardFor(await listTables(), invoiceNumber);
+//     return card ? reprintCardHere(card) : reprintOrderHere(invoiceNumber);
+//   }
+//   await printQueue.enqueue(async () => {
+//     const order = await db.orders.fetchOrdersByInvoiceNumbers(invoiceNumber);
+//     if (!order) throw new Error(`Order ${invoiceNumber} not found.`);
+
+//     const group = await db.orders.fetchTableBatchOrders(orderId);
+//     const groupIds = group.orderIds.length > 0 ? group.orderIds : [orderId];
+//     const isGrouped = groupIds.length > 1;
+
+//     if (!isGrouped) {
+//       const items = await db.orders.fetchAggregatedItems(orderId);
+//       await printOrder({ ...order, items }, order.isPrinted === true);
+//       await recordBillPrinted([order.id]);
+//       return;
+//     }
+
+//     const items = await db.orders.fetchAggregatedItemsForOrders(groupIds);
+//     const groupOrders = (await Promise.all(groupIds.map((id) => db.orders.fetchOrderById(id)))).filter(
+//       (o): o is FoodOrder => o != null,
+//     );
+//     const summed = groupOrders.reduce(
+//       (acc, o) => ({
+//         subtotal: acc.subtotal + o.subtotal,
+//         tax: acc.tax + o.tax,
+//         total: acc.total + o.total,
+//         discount: acc.discount + (o.discount ?? 0),
+//         containerCharge: acc.containerCharge + (o.containerCharge ?? 0),
+//       }),
+//       { subtotal: 0, tax: 0, total: 0, discount: 0, containerCharge: 0 },
+//     );
+//     const billOrder: FoodOrder = {
+//       ...order,
+//       items,
+//       subtotal: summed.subtotal,
+//       tax: summed.tax,
+//       taxBreakdown: mergeTaxBreakdowns(groupOrders.map((o) => o.taxBreakdown)),
+//       total: summed.total,
+//       discount: summed.discount || undefined,
+//       isComplimentary: groupOrders.every((o) => o.isComplimentary === true),
+//       containerCharge: summed.containerCharge || undefined,
+//       orderNumbers: group.orderNumbers.length > 0 ? group.orderNumbers : [order.orderNumber],
+//     };
+//     // Duplicate once every round on the bill has printed before; a round that
+//     // never printed makes this the first bill that includes it.
+//     await printOrder(billOrder, groupOrders.every((o) => o.isPrinted === true));
+//     await recordBillPrinted(groupOrders.map((o) => o.id));
+//   });
+// }

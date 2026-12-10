@@ -99,12 +99,12 @@ export async function placeOrder(payload: PlaceOrderPayload): Promise<PlaceOrder
     },
   };
 
-  if (isDineIn) {
-    const tableStatus = await db.tables.getStatusById(payload.tableId as string);
-    if (tableStatus === 'reserved' || tableStatus === 'cleaning') {
-      throw new Error(`This table is ${tableStatus}. Change its status on the Tables page first.`);
-    }
-  }
+  // if (isDineIn) {
+  //   const tableStatus = await db.tables.getStatusById(payload.tableId as string);
+  //   if (tableStatus === 'reserved' || tableStatus === 'cleaning') {
+  //     throw new Error(`This table is ${tableStatus}. Change its status on the Tables page first.`);
+  //   }
+  // }
 
   const itemCount = newLines.reduce((n, l) => n + l.quantity, 0);
     const label = `${payload.label?.trim().slice(0, 40) || (isDineIn ? 'Dine-in' : 'Pickup')} · ${itemCount} item${itemCount === 1 ? '' : 's'}`;
@@ -122,15 +122,33 @@ function cleanRequestId(id: string | undefined): string {
   return `pos-${randomUUID()}`;
 }
 
+/** The table's status for the check before sending, or null when it cannot be read (never throws). */
+async function tableStatusForOrder(tableId: string): Promise<string | null> {
+  if (!config.outletId) return null;
+  try {
+    return await db.tables.getStatus(config.outletId, tableId);
+  } catch (err) {
+    console.warn(`[orderEntry] table status not read, order sent without the check: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
+}
+
 /** Discounts already applied by a request in this run, so a resend after a time-out does not log it twice. */
 const discountDone = new Set<string>();
 
 /** New order's own steps around the shared placement (orderPlacement.ts). */
 registerOrderSource<PlaceOrderResult>('pos', {
   // Checked again right before sending: the table may have been reserved meanwhile.
+  // Best effort only (fixed 2026-12-07, docs/ORDER_QUEUE.md "Dine-in table check"): only a
+  // reserved or cleaning status read from the database refuses the order. A read that fails
+  // (connection, a role that cannot read the tables list, a table not found) never blocks or
+  // delays it: place_order_once still checks that the table is in this outlet and active.
+  // It used to be a direct read that failed whenever the table row could not be read, which
+  // the offline wrapper reported as "No internet connection", so dine-in orders kept
+  // retrying while pickup orders, which skip this check, went through.
   async beforeSend(req) {
     if (req.orderType !== DINE_IN_ORDER_TYPE || !req.tableId) return;
-    const tableStatus = await db.tables.getStatusById(req.tableId);
+    const tableStatus = await tableStatusForOrder(req.tableId);
     if (tableStatus === 'reserved' || tableStatus === 'cleaning') {
       throw new FinalOrderError(`This table is ${tableStatus}. Change its status on the Tables page first.`);
     }

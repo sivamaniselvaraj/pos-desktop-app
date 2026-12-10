@@ -47,6 +47,8 @@ export const MIRRORED: Record<string, Record<string, MirrorRule>> = {
     // Offline bills (2026-12-03, docs/OFFLINE_BILLS.md): the orders and items of each open bill,
     // kept after every Dashboard / Takeaway read whose totals changed, so Print Bill works offline.
     fetchBillOrders: { scope: 'shared' },
+    // Unprinted KOTs offline (2026-12-07, docs/ORDER_QUEUE.md): the last list, shown while offline.
+    listUnprintedKots: { scope: 'user' },
   },
   orderEntry: {
     getTaxRates: { scope: 'user' },
@@ -97,6 +99,7 @@ export const ORDER_CACHE_METHODS = [
   'orderAdmin.listItemsForOrders',
   'orderAdmin.getOrderDiscounts',
   'orders.fetchBillOrders',
+  'orders.listUnprintedKots',
 ];
 /** Order copies not confirmed for this long are deleted (docs/OFFLINE_MODE.md decision 7: about 2 days). */
 export const ORDER_CACHE_DAYS = 2;

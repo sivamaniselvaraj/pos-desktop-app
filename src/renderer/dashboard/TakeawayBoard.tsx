@@ -69,7 +69,7 @@ export function TakeawayBoard({
 
   const [viewId, setViewId] = useState<string | null>(null);
   const [viewInvoice, setViewInvoice] = useState<string | null>(null);
-  const [viewOrders, setViewOrders] = useState<{ id: string; orderNumber: number }[]>([]);
+  const [viewOrders, setViewOrders] = useState<{ id: string; orderNumber: number; pendingRef?: string }[]>([]);
   const [viewItems, setViewItems] = useState<OrderDetailItem[]>([]);
   const [viewDiscounts, setViewDiscounts] = useState<OrderDiscountInfo[]>([]);
   const [viewLoading, setViewLoading] = useState(false);
@@ -302,7 +302,7 @@ export function TakeawayBoard({
           items={viewItems}
           loadLog={() => window.api.getOrdersActivityLog(viewing?.invoiceNumber!)}
           loading={viewLoading}
-          editable={viewing?.status === 'open'}
+          editable={viewing?.status === 'open' && !viewing.pendingSync}
           onClose={closeView}
           onDiscount={handleDiscount}
           onEditItem={handleEditItem}

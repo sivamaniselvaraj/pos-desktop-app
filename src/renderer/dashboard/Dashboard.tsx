@@ -106,7 +106,8 @@ export function Dashboard({
 
   const [viewTableId, setViewTableId] = useState<string | null>(null);
   const [viewInvoiceNumber, setViewInvoiceNumber] = useState<string | null>(null);
-  const [viewOrders, setViewOrders] = useState<{ id: string; orderNumber: number }[]>([]);
+  const [viewOrders, setViewOrders] = useState<{ id: string; orderNumber: number; pendingRef?: string }[]>([]);
+  const [viewNotice, setViewNotice] = useState<string | undefined>(undefined);
   const [viewItems, setViewItems] = useState<OrderDetailItem[]>([]);
   const [viewDiscounts, setViewDiscounts] = useState<OrderDiscountInfo[]>([]);
   const [viewLoading, setViewLoading] = useState(false);
@@ -310,10 +311,11 @@ export function Dashboard({
     setViewOrders(view.orders);
     setViewItems(view.items);
     setViewDiscounts(view.discounts ?? []);
+    setViewNotice(view.notice);
   }
 
   async function openView(table: TableCard) {
-    if (!table.tableId) return;
+    if (!table.tableId && !(table.pendingOrders?.length)) return;
     if (!table.invoiceNumber) {
       flash('error', 'This order has no invoice number, so its details cannot be loaded.');
       return;
@@ -334,6 +336,7 @@ export function Dashboard({
   function closeView() {
     setViewTableId(null);
     setViewInvoiceNumber(null);
+    setViewNotice(undefined);
     setViewOrders([]);
     setViewItems([]);
     setViewDiscounts([]);
@@ -344,7 +347,7 @@ export function Dashboard({
     await Promise.all([fetchView(viewInvoiceNumber), load(true)]);
   }
 
-  // Write errors (e.g. wrong editor credentials) propagate to ApprovalModal;
+  // Write errors (e.g. wrong approval PIN) propagate to ApprovalModal;
   // a refresh failure after a successful write is flashed separately.
   async function refreshAfterWrite(): Promise<void> {
     try {
@@ -686,6 +689,7 @@ export function Dashboard({
           title={`Table ${viewingTable?.tableNumber ?? ''}`}
           headerAmount={viewingTable?.orderTotalAmount ?? 0}
           orders={viewOrders}
+          notice={viewNotice}
           discounts={viewDiscounts}
           items={viewItems}
           loadLog={() => window.api.getOrdersActivityLog(viewingTable?.invoiceNumber!)}

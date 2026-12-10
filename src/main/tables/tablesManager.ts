@@ -6,6 +6,8 @@ import type {
   SaveManagedTablePayload,
 } from '../../shared/types';
 import { compareTableNumbers } from './phoneTables';
+import { listPendingOrders } from '../sync/orderQueue';
+import { withPendingManagedTables } from '../sync/pendingOrdersCore';
 
 /**
  * tablesManager.ts
@@ -37,6 +39,17 @@ const DB_STATE: Record<ManagedTableStatus, string> = {
 export async function listManagedTables(): Promise<ManagedTable[]> {
   const rows = await db.tables.listManaged(requireOutletId());
   return rows.sort((a, b) => compareTableNumbers(a.tableNumber, b.tableNumber));
+}
+
+/**
+ * The Tables page and New order's list (IPC): the database's list (or this
+ * computer's copy offline) with tables that have dine-in orders still in the
+ * order queue shown occupied (docs/ORDER_QUEUE.md "Queued orders on the
+ * screens"). Phones keep listManagedTables, the database's view.
+ */
+export async function listManagedTablesForScreens(): Promise<ManagedTable[]> {
+  const [rows, pending] = await Promise.all([listManagedTables(), listPendingOrders()]);
+  return withPendingManagedTables(rows, pending);
 }
 
 /**

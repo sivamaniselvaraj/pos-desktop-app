@@ -431,13 +431,27 @@ export interface EditOrderItemPayload {
 
 export interface TableOrderDetail {
   /** Every order (round) currently grouped for this table, in order# order. */
-  orders: { id: string; orderNumber: number; status?: string }[];
+  /** `pendingRef`: an order still in this computer's queue (id "pending:<request id>"), shown by its temporary number, read-only. */
+  orders: { id: string; orderNumber: number; status?: string; pendingRef?: string }[];
   /** All orders' items, each tagged with orderId/orderNumber (see OrderDetailItem). */
   items: OrderDetailItem[];
   /** Discount / complimentary details of the orders that have one. */
   discounts?: OrderDiscountInfo[];
+    /**
+   * Shown at the top of the modal when only part of the bill could be read
+   * (2026-12-07): offline, the bill's synced orders were never saved on this
+   * computer, so only its orders still in the queue are listed.
+   */
+  notice?: string;
   log?: OrderActivityLogEntry[];
 }
+
+/**
+ * What the order detail (View / edit) modal loads when it opens. The activity
+ * log is not part of it (2026-11-27): it is read with getOrdersActivityLog when
+ * the user taps "View activity" (docs/ORDER_DETAIL_MODAL.md).
+ */
+export type InvoiceOrderView = TableOrderDetail;
 
 export interface OrderActivityLogEntry {
   auditId: string;

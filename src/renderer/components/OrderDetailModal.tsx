@@ -49,8 +49,13 @@ export interface OrderDetailModalProps {
   title: string;
   /** Shown after " · " next to the title, e.g. the order/batch grand total. */
   headerAmount?: number;
-  /** Every order (round) in this batch. Length > 1 shows the "Orders: #, #, …" line and Order # group headers/columns; length <= 1 hides all of that grouping UI. */
-  orders: { id: string; orderNumber: number; status?: string }[];
+  /**
+   * Every order (round) in this batch. Length > 1 shows the "Orders: #, #, …" line and Order # group headers/columns; length <= 1 hides all of that grouping UI.
+   * A round with `pendingRef` is still in this computer's order queue (docs/ORDER_DETAIL_MODAL.md "Orders not synced"): shown by its temporary number, read-only.
+   */
+  orders: { id: string; orderNumber: number; status?: string; pendingRef?: string }[];
+  /** A line at the top, e.g. why only part of the bill is shown (offline). */
+  notice?: string;
   meta?: OrderDetailModalMeta;
   totals?: OrderDetailModalTotals;
   items: OrderDetailItem[];
@@ -110,6 +115,7 @@ export function OrderDetailModal({
   title,
   headerAmount,
   orders,
+  notice,
   meta,
   totals,
   items: rawItems,
@@ -136,7 +142,11 @@ export function OrderDetailModal({
   const discountFigures = totals
     ? { discountAmount: totals.discountAmount, totalAmount: totals.totalAmount, discountPercent: totals.discountValue }
     : discountSummary;
-  const canDiscount = editable && !!onDiscount && !!discountFigures && can('orders.discount');
+  // Orders still in the queue are not in the database yet: no edit, remove,
+  // cancel or discount until they are synced (a discount covers the whole bill).
+  const pendingRefs = orders.filter((o) => o.pendingRef).map((o) => o.pendingRef as string);
+  const canDiscount =
+    editable && !!onDiscount && !!discountFigures && can('orders.discount') && pendingRefs.length === 0;
   const [discountOpen, setDiscountOpen] = useState(false);
   const [editing, setEditing] = useState<{
     id: string;
@@ -198,6 +208,9 @@ export function OrderDetailModal({
   /** Edit/Remove are not offered for items of a cancelled order. */
   const isRoundCancelled = (orderNumber: number | undefined) =>
     orderNumber !== undefined && orders.find((o) => o.orderNumber === orderNumber)?.status === 'cancelled';
+  /** An order still in this computer's queue: read-only until it is synced. */
+  const isRoundPending = (item: OrderDetailItem) =>
+    !!item.orderId && !!orders.find((o) => o.id === item.orderId)?.pendingRef;
 
   function startEdit(item: OrderDetailItem) {
     setEditing({ id: item.orderItemId, mode: 'edit', quantity: String(item.quantity), reason: '' });
@@ -278,7 +291,16 @@ export function OrderDetailModal({
         </div>
 
         {grouped && (
-          <p className={styles.muted}>Orders: {orders.map((o) => o.orderNumber).join(', ')}</p>
+          <p className={styles.muted}>Orders: {orders.map((o) => o.pendingRef ?? o.orderNumber).join(', ')}</p>
+        )}
+
+        {notice && <p className={styles.lockedNotice}>{notice}</p>}
+
+        {pendingRefs.length > 0 && (
+          <p className={styles.lockedNotice}>
+            Not synced yet: {pendingRefs.join(', ')}. Shown from this computer with prices from its menu; they can be
+            edited, cancelled or discounted once they are synced.
+          </p>
         )}
 
         {meta && (
@@ -324,12 +346,15 @@ export function OrderDetailModal({
                     {showOrderHeader && (
                       <tr className={styles.groupHeaderRow}>
                         <td colSpan={5}>
-                          <span>Order #{item.orderNumber}</span>
+                          {(() => {
+                            const round = orders.find((o) => o.orderNumber === item.orderNumber);
+                            return round?.pendingRef ? <span>Order {round.pendingRef}</span> : <span>Order #{item.orderNumber}</span>;
+                          })()}
                           {(() => {
                             const round = orders.find((o) => o.orderNumber === item.orderNumber);
                             if (!round) return null;
-                            if (round.status === 'completed') {
-                              return <span className={styles.tag}>completed</span>;
+                            if (round.pendingRef) {
+                              return <span className={styles.tag}>not synced</span>;
                             }
                             if (round.status === 'cancelled') {
                               return <span className={styles.tag}>cancelled</span>;
@@ -420,7 +445,7 @@ export function OrderDetailModal({
                           <td>{formatCurrency(item.unitPrice)}</td>
                           <td>{formatCurrency(item.totalPrice)}</td>
                           <td className={styles.itemActions}>
-                            {!item.isDeleted && canEditItems && !isRoundCancelled(item.orderNumber) && (
+                            {!item.isDeleted && canEditItems && !isRoundCancelled(item.orderNumber) && !isRoundPending(item) && (
                               <>
                                 <button className={styles.smallBtn} onClick={() => startEdit(item)}>
                                   Edit

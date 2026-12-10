@@ -12,9 +12,9 @@
  * ---------------------------------------------------------------------------
  */
 import { DINE_IN_ORDER_TYPE, type ActiveTakeawayOrder, type OrderListFilter, type OrderListPage, type OrderListRow } from '../../shared/types';
-import type { KotBoard, KotCard } from '../../shared/types';
-import type { TableCard } from '../../shared/types';
-import type { UnprintedKot } from '../../shared/types';
+import type { InvoiceOrderView, KotBoard, KotCard, KotWorkflow } from '../../shared/types';
+import type { ManagedTable, TableCard } from '../../shared/types';
+import type { UnprintedKot, OrderDetailItem } from '../../shared/types';
 import { PENDING_ORDER_PREFIX, type OrderQueueJobState, type PendingSyncMark } from '../../shared/orderQueueTypes';
 
 /** A bill closed on this computer (printed offline, or completed): its number and the orders on it. */
@@ -275,6 +275,47 @@ export function pendingKotCards(pending: PendingOrder[], initialStatusId: string
   }));
 }
 
+/**
+ * An empty KDS board made from the saved workflow, for the queued orders when
+ * no board copy exists yet (offline, kotManager.getKotBoard). The allowed moves
+ * are rebuilt the way save_kot_workflow stores them: each step to the next one,
+ * plus each step's "Can go back to" (never from the starting step). Without
+ * them the board had no forward step, so Mark all, dish taps and back moves
+ * did nothing offline (fixed 2026-12-07).
+ */
+export function boardFromWorkflow(w: KotWorkflow, now: string): KotBoard {
+  const saved = w.steps.map((s, pos) => ({ s, pos: pos + 1 })).filter((x) => x.s.id);
+  const start = Math.max(saved.findIndex((x) => x.s.isInitial), 0);
+  const idAt = new Map(saved.map((x) => [x.pos, x.s.id as string]));
+  const transitions: KotBoard['transitions'] = [];
+  saved.forEach((x, i) => {
+    const id = x.s.id as string;
+    if (i + 1 < saved.length) transitions.push({ from: id, to: saved[i + 1].s.id as string });
+    if (i === start) return;
+    for (const back of x.s.backTo ?? []) {
+      const to = idAt.get(back);
+      if (to && back < x.pos && !transitions.some((t) => t.from === id && t.to === to)) transitions.push({ from: id, to });
+    }
+  });
+  return {
+    now,
+    statuses: saved.map(({ s }, i) => ({
+      id: s.id as string,
+      code: s.code,
+      name: s.name,
+      color: s.color,
+      actionLabel: s.actionLabel,
+      sortOrder: i,
+      isInitial: i === start,
+      isFinal: i === saved.length - 1,
+      showOnBoard: s.showOnBoard,
+    })),
+    transitions,
+    levels: w.levels,
+    kots: [],
+  };
+}
+
 /** The KDS board with the queued orders added to its first step (the step marked initial, else the first shown). */
 export function withPendingKots(board: KotBoard, pending: PendingOrder[]): KotBoard {
   if (pending.length === 0) return board;
@@ -307,4 +348,82 @@ export function withPendingUnprintedKots(rows: UnprintedKot[], pending: PendingO
     }));
   if (extra.length === 0) return rows;
   return [...rows, ...extra].sort((a, b) => Date.parse(a.placedAt) - Date.parse(b.placedAt));
+}
+
+/**
+ * The order detail modal for a bill with orders still in the queue
+ * (2026-12-07, docs/ORDER_DETAIL_MODAL.md "Orders not synced"): the queued
+ * orders on this invoice (their temporary bill number, or the table's running
+ * bill they joined) are added after the database's rounds, each as a round
+ * titled with its temporary number and marked `pendingRef`, so the modal shows
+ * them read-only. Prices come from this computer's menu (`unitPrice`, 0 for a
+ * dish no longer on it). `synced` is null when the database's part could not
+ * be read (offline and never saved here); `notice` then says so.
+ */
+export function withPendingInvoiceView(
+  synced: InvoiceOrderView | null,
+  pending: PendingOrder[],
+  invoiceNumber: string,
+  unitPrice: (menuItemId: string) => number | null,
+  notice?: string,
+): InvoiceOrderView {
+  const base: InvoiceOrderView = synced ?? { orders: [], items: [], discounts: [] };
+  const mine = pending
+    .filter((p) => p.invoiceRef === invoiceNumber)
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  if (mine.length === 0) return notice ? { ...base, notice } : base;
+  // Grouping in the modal is by order number: the temporary one ("off-119" is
+  // 119), or a negative stand-in so two queued rounds never share a group.
+  const taken = new Set(base.orders.map((o) => o.orderNumber));
+  const orders: InvoiceOrderView['orders'] = [];
+  const items: OrderDetailItem[] = [];
+  mine.forEach((p, n) => {
+    const digits = /(\d+)$/.exec(p.ref)?.[1];
+    let orderNumber = digits ? Number(digits) : -(n + 1);
+    if (taken.has(orderNumber)) orderNumber = -(n + 1);
+    taken.add(orderNumber);
+    const id = pendingId(p.requestId);
+    orders.push({ id, orderNumber, status: 'open', pendingRef: p.ref });
+    p.items.forEach((it, i) => {
+      const price = unitPrice(it.menuItemId) ?? 0;
+      items.push({
+        orderItemId: `${id}:${i}`,
+        menuItemId: it.menuItemId,
+        name: it.name,
+        quantity: it.quantity,
+        unitPrice: price,
+        totalPrice: round2(price * it.quantity),
+        isDeleted: false,
+        ...(it.note ? { note: it.note } : {}),
+        orderId: id,
+        orderNumber,
+      });
+    });
+  });
+  return {
+    orders: [...base.orders, ...orders],
+    items: [...base.items, ...items],
+    discounts: base.discounts ?? [],
+    ...(notice ? { notice } : {}),
+  };
+}
+
+/**
+ * Tables page and New order's table list (2026-12-07): a table with dine-in
+ * orders still in this computer's queue is occupied, the way the database
+ * will count it once they are placed (`effectiveStatus` 'occupied' while it
+ * carries a live order). Each queued order adds one live order. Phones read
+ * the database's list only.
+ */
+export function withPendingManagedTables(rows: ManagedTable[], pending: PendingOrder[]): ManagedTable[] {
+  const count = new Map<string, number>();
+  for (const p of pending) {
+    if (p.orderType !== DINE_IN_ORDER_TYPE || !p.tableId) continue;
+    count.set(p.tableId, (count.get(p.tableId) ?? 0) + 1);
+  }
+  if (count.size === 0) return rows;
+  return rows.map((t) => {
+    const n = count.get(t.tableId);
+    return n ? { ...t, effectiveStatus: 'occupied', activeOrderCount: t.activeOrderCount + n } : t;
+  });
 }

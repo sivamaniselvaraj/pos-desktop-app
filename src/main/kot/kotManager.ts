@@ -1,6 +1,6 @@
 import { db, offline } from '../data';
 import { listPendingOrders, printQueuedKot } from '../sync/orderQueue';
-import { isPendingId, withPendingKots, withPendingUnprintedKots } from '../sync/pendingOrdersCore';
+import { boardFromWorkflow, isPendingId, withPendingKots, withPendingUnprintedKots } from '../sync/pendingOrdersCore';
 import { moveKotItemsOrQueue, noteBoardForActions, queuedActions } from '../sync/orderActions';
 import { pendingRequestId, withActionsOnBoard } from '../sync/orderActionsCore';
 import { orderManager } from '../orderManager';
@@ -27,7 +27,7 @@ export async function getKotBoard(userId:string): Promise<KotBoard> {
     } catch (err) {
       const pending = offline.monitor.isOffline() ? await listPendingOrders() : [];
       if (pending.length === 0) throw err;
-      board = await boardFromWorkflow(); // no saved copy yet: the steps from the saved workflow
+    board = await boardFromSavedWorkflow(); // no saved copy yet: the steps and moves from the saved workflow
     }
   // ...and KOT moves made offline that are still waiting to be sent (docs/ORDER_QUEUE.md "Order actions offline").
   const out = withActionsOnBoard(withPendingKots(board, await listPendingOrders()), queuedActions());
@@ -35,28 +35,9 @@ export async function getKotBoard(userId:string): Promise<KotBoard> {
   return out;
 }
 
-/** An empty board with the outlet's steps (from the saved workflow), for the queued orders when no board copy exists. */
-async function boardFromWorkflow(): Promise<KotBoard> {
-  const w = await db.kots.getWorkflow();
-  const steps = w.steps.filter((s) => s.id);
-  const start = Math.max(steps.findIndex((s) => s.isInitial), 0);
-  return {
-    now: new Date().toISOString(),
-    statuses: steps.map((s, i) => ({
-      id: s.id as string,
-      code: s.code,
-      name: s.name,
-      color: s.color,
-      actionLabel: s.actionLabel,
-      sortOrder: i,
-      isInitial: i === 0,
-      isFinal: i === steps.length - 1,
-      showOnBoard: s.showOnBoard,
-    })),
-    transitions: [],
-    levels: w.levels,
-    kots: [],
-  };
+/** An empty board with the outlet's steps and allowed moves (from the saved workflow), for the queued orders when no board copy exists. */
+async function boardFromSavedWorkflow(): Promise<KotBoard> {
+  return boardFromWorkflow(await db.kots.getWorkflow(), new Date().toISOString());
 }
 
 /** reason: given when the card goes to a 'cancelled' step (the board asks why); saved in the activity log. */
