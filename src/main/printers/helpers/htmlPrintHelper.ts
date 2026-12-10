@@ -1,10 +1,10 @@
 import { app, BrowserWindow } from 'electron';
 import { promises as fs } from 'fs';
 import path from 'path';
-import { taxBillLines } from '../shared/orderTotals';
-import { DINE_IN_ORDER_TYPE, PICK_UP_ORDER_TYPE, type FoodOrder } from '../shared/types';
-import { billFooterLines, billHeaderLines, getPrinters } from './printerManager';
-import { PrintTimeoutError, withTimeout } from './printQueueManager';
+import { taxBillLines } from '../../../shared/orderTotals';
+import { DINE_IN_ORDER_TYPE, PICK_UP_ORDER_TYPE, type FoodOrder } from '../../../shared/types';
+import { billFooterLines, billHeaderLines, getPrinters } from '../printerManager';
+import { PrintTimeoutError, withTimeout } from '../printQueueManager';
 
 /**
  * htmlPrint.ts

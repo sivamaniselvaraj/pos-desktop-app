@@ -4,10 +4,10 @@ import net from 'net';
 import path from 'path';
 import { promisify } from 'util';
 import { app, BrowserWindow } from 'electron';
-import { config } from './config';
+import { config } from '../../config';
 import { PAPER_MM } from './htmlPrintHelper';
-import { getPrinters } from './printerManager';
-import { PrintTimeoutError, withTimeout } from './printQueueManager';
+import { getPrinters } from '../printerManager';
+import { PrintTimeoutError, withTimeout } from '../printQueueManager';
 
 /**
  * imagePrint.ts

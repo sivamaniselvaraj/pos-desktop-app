@@ -1,7 +1,7 @@
 import { ThermalPrinter, PrinterTypes, CharacterSet } from 'node-thermal-printer';
-import { FoodOrder } from '../shared/types';
-import { billFooterLines, billHeaderLines } from './printerManager';
-import { taxBillLines } from '../shared/orderTotals';
+import { FoodOrder } from '../../../shared/types';
+import { billFooterLines, billHeaderLines } from '../printerManager';
+import { taxBillLines } from '../../../shared/orderTotals';
 
 const electron = typeof process !== 'undefined' && process.versions && !!process.versions.electron;
 
