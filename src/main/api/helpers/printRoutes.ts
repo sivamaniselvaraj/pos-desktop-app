@@ -7,7 +7,7 @@ import { db, offline } from '../../data';
 //import { settleForPhoneHere } from '../../dashboard/dashboardManager';
 import { queueHasWork } from '../../sync/orderQueue';
 import { orderManager } from '../../orderManager';
-import { printQueue, PrintTimeoutError } from '../../printQueueManager';
+import { printQueue, PrintTimeoutError } from '../../printers/printQueueManager';
 import { isOrderNumber, isSafeId, isTableNumber } from '../apiSecurity';
 import type { PrintOrderRequest, PrintOrderResponse } from '../../../shared/types';
 

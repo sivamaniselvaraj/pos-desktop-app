@@ -1,10 +1,10 @@
 import { EventEmitter } from 'events';
 import { db } from './data';
-import { printOrderEscpos, printKot } from './printerManager';
+import { printOrderEscpos, printKot } from './printers/printerManager';
 import { getPrinterFor } from './settings/settingsManager';
 import { config } from './config';
 import { mergeTaxBreakdowns } from '../shared/orderTotals';
-import { loadPendingPrintState, type PersistentIdSet } from './pendingPrintState';
+import { loadPendingPrintState, type PersistentIdSet } from './printers/pendingPrintState';
 import {
   DINE_IN_ORDER_TYPE,
   PICK_UP_ORDER_TYPE,

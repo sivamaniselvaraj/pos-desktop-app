@@ -19,7 +19,7 @@ import { readFileSync, writeFileSync } from 'fs';
 import { autoUpdater, type UpdateInfo } from 'electron-updater';
 import { config } from '../config';
 import { db } from '../data';
-import { printQueue } from '../printQueueManager';
+import { printQueue } from '../printers/printQueueManager';
 import { policyBlocks } from './updatePolicy';
 import { IpcChannels } from '../../shared/ipc';
 import type { InstallCheck, ReleasePolicy, UpdateChannel, UpdateStatus } from '../../shared/types';

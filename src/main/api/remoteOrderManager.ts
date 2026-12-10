@@ -3,7 +3,7 @@ import { createSwrCache } from './swrCache';
 import { config } from '../config';
 import { getMyAccess } from '../settings/accessManager';
 import { orderManager } from '../orderManager';
-import { printQueue } from '../printQueueManager';
+import { printQueue } from '../printers/printQueueManager';
 import { listManagedTables, saveManagedTable } from '../tables/tablesManager';
 import { tablesFromCards, toApiTables } from '../tables/phoneTables';
 import { ApiMyOrder, DINE_IN_ORDER_TYPE, PICK_UP_ORDER_TYPE, PRINT_KOT_ONLY, type ApiTable, type PhoneKotSettings, type RemoteOrderRequest, type RemoteOrderResult } from '../../shared/types';

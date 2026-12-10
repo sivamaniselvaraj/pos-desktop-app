@@ -188,12 +188,12 @@ export const tables: TableRepository = {
   async getStatus(outletId, tableId) {
     const { data, error } = await getAuthedClient()
       .from('tables')
-      .select('state')
+      .select('status')
       .eq('id', tableId)
       .eq('outlet_id', outletId)
       .maybeSingle();
     if (error) throw new Error(error.message);
-    return data ? fromDbState(data.state) : null;
+    return data ? fromDbState(data.status) : null;
   },
 
   async liveOrderCount(outletId, tableId) {

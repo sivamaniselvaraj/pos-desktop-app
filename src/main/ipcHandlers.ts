@@ -1,7 +1,8 @@
 import { ipcMain, BrowserWindow } from 'electron';
+
 import { networkInterfaces } from 'os';
 import { orderManager } from './orderManager';
-import { getPrinters, testPrint } from './printerManager';
+import { getPrinters, testPrint } from './printers/printerManager.js';
 import { isServerRunning } from './api/httpServer';
 import { db } from './data';
 import { signIn, signOut, getCurrentUser } from './auth/authManager';
@@ -72,13 +73,13 @@ import {
   setMenuItemsActive 
 } from './menuCache';
 import {
-  listManagedTables,
+  listManagedTablesForScreens,
   saveManagedTable,
   setManagedTableActive,
   setManagedTableStatus,
 } from './tables/tablesManager';
 import { config, normalizePrintMethod } from './config';
-import { setPrinterAddress } from './imagePrintHelper';
+import { setPrinterAddress } from './printers/helpers/imagePrintHelper';
 import { IpcChannels } from '../shared/ipc';
 import { restartLiveWatch } from './live/liveUpdatesManager.js';
 import type {
@@ -339,7 +340,7 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
 
   // Dashboard table cards
   timedHandle(IpcChannels.LIST_TABLES, () => listTables());
-  timedHandle(IpcChannels.LIST_MANAGED_TABLES, () => listManagedTables());
+  timedHandle(IpcChannels.LIST_MANAGED_TABLES, () => listManagedTablesForScreens());
   timedHandle(IpcChannels.LIST_MENU_CATEGORIES, () => listMenuCategories());
   timedHandle(IpcChannels.LIST_MENU_CATEGORIES_ADMIN, () => listMenuCategoriesAdmin());
   timedHandle(IpcChannels.SAVE_MENU_CATEGORY, (_e, payload: { id?: string; name: string }) => saveMenuCategory(payload));

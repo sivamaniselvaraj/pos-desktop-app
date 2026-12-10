@@ -5,6 +5,7 @@ import type {
   ReceiptText,
   AuthResult,
   AuthUser,
+  AuthChange,
   DiscountOptions,
   DiscountSettings,
   OrderWithStatus,
@@ -77,6 +78,7 @@ const api: ElectronApi = {
     ipcRenderer.invoke(IpcChannels.AUTH_SIGN_IN, email, password) as Promise<AuthResult>,
   signOut: () => ipcRenderer.invoke(IpcChannels.AUTH_SIGN_OUT) as Promise<void>,
   getSession: () => ipcRenderer.invoke(IpcChannels.AUTH_GET_SESSION) as Promise<AuthUser | null>,
+  onAuthChanged: (cb) => on<AuthChange>(IpcChannels.AUTH_CHANGED, cb),
   getConnectionSetup: () =>
     ipcRenderer.invoke(IpcChannels.SETUP_GET_STATUS) as Promise<ConnectionSetupStatus>,
   saveConnectionSetup: (input: ConnectionSetupInput) =>

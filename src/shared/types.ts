@@ -996,6 +996,27 @@ export interface AuthUser {
   outletId?: string;
   /** Displayed below the header title (see Header.tsx). Undefined if the profile has no outlet_id, or that outlet couldn't be resolved. */
   outletName?: string;
+  /** How long this sign-in keeps working without internet (docs/OFFLINE_SIGN_IN.md). */
+  signInInfo?: SignInInfo;
+}
+
+/** The sign-in's standing with the database (docs/OFFLINE_SIGN_IN.md). */
+export interface SignInInfo {
+  /** offline: signed in without internet, not yet confirmed by the database. */
+  mode: 'online' | 'offline';
+  /** Last time the database confirmed this user. */
+  verifiedAt: string;
+  /** Without internet, the sign-in ends at this time (3 days after verifiedAt). */
+  expiresAt: string;
+  /** From this time a warning is shown while offline (2 days after verifiedAt). */
+  warnFrom: string;
+}
+
+/** Pushed by the main process when the sign-in changes by itself (confirmed online, ended). */
+export interface AuthChange {
+  user: AuthUser | null;
+  /** Why the user was signed out (shown on the sign-in screen), or null. */
+  message: string | null;
 }
 
 export interface AuthResult {

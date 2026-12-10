@@ -77,6 +77,7 @@ import type {
   ServerStatus,
   AuthUser,
   AuthResult,
+  AuthChange,
   UpdateChannel,
   UpdateStatus,
   InstallCheck,
@@ -88,6 +89,7 @@ export const IpcChannels = {
   AUTH_SIGN_IN: 'auth:sign-in',
   AUTH_SIGN_OUT: 'auth:sign-out',
   AUTH_GET_SESSION: 'auth:get-session',
+  AUTH_CHANGED: 'auth:changed', // main -> renderer push: confirmed online or signed out (docs/OFFLINE_SIGN_IN.md)
   // connection setup (renderer -> main, invoke)
   SETUP_GET_STATUS: 'setup:get-status',
   SETUP_SAVE: 'setup:save',
@@ -251,6 +253,8 @@ export interface ElectronApi {
   signIn(email: string, password: string): Promise<AuthResult>;
   signOut(): Promise<void>;
   getSession(): Promise<AuthUser | null>;
+  /** The sign-in changed by itself: an offline sign-in was confirmed online, or the user was signed out. */
+  onAuthChanged(cb: (change: AuthChange) => void): () => void;
   /** Database URL, token (presence only) and outlet id of this PC. */
   getConnectionSetup(): Promise<ConnectionSetupStatus>;
   /** Saves the setup screen; on success the app restarts. */

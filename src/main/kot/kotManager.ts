@@ -4,7 +4,7 @@ import { boardFromWorkflow, isPendingId, withPendingKots, withPendingUnprintedKo
 import { moveKotItemsOrQueue, noteBoardForActions, queuedActions } from '../sync/orderActions';
 import { pendingRequestId, withActionsOnBoard } from '../sync/orderActionsCore';
 import { orderManager } from '../orderManager';
-import { printQueue } from '../printQueueManager';
+import { printQueue } from '../printers/printQueueManager';
 import { PRINT_KOT_ONLY, type KotBoard, type KotWorkflow, type UnprintedKot } from '../../shared/types';
 
 /**

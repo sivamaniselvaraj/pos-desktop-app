@@ -22,8 +22,8 @@
  */
 import { db, offline } from '../data';
 import { config } from '../config';
-import { printQueue } from '../printQueueManager';
-import { printOrderEscpos } from '../printerManager';
+import { printQueue } from '../printers/printQueueManager';
+import { printOrderEscpos } from '../printers/printerManager';
 import { menuById, pricedLine } from '../orderPricing';
 import type { BillOrders } from '../data/ports';
 import { DINE_IN_ORDER_TYPE, type TableCard } from '../../shared/types';

@@ -7,7 +7,7 @@ import { withActionsOnTables, withActionsOnTakeaway } from '../sync/orderActions
 import { config } from '../config';
 import { noteTableCards } from '../sync/offlineNumbers';
 import { orderManager } from '../orderManager';
-import { printQueue } from '../printQueueManager';
+import { printQueue } from '../printers/printQueueManager';
 import { type TableCard, type SavePaymentPayload, type ActiveTakeawayList, DINE_IN_ORDER_TYPE } from '../../shared/types';
 
 /**

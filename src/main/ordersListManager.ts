@@ -15,7 +15,7 @@ function isConnectionError(err: unknown): boolean {
 import { config } from './config';
 import { orderManager } from './orderManager';
 import { recordBillPrinted } from './orderManager';
-import { printQueue } from './printQueueManager';
+import { printQueue } from './printers/printQueueManager';
 import { getCachedMenuItems } from './menuCache';
 import { mergeTaxBreakdowns } from '../shared/orderTotals';
 import {

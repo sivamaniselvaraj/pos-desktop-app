@@ -12,6 +12,8 @@ interface AuthContextValue {
   can: (permission: string) => boolean;
   signIn: (email: string, password: string) => Promise<AuthResult>;
   signOut: () => Promise<void>;
+  /** Why the app signed the user out by itself (shown on the sign-in screen), or null. */
+  notice: string | null;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -20,6 +22,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [access, setAccess] = useState<MyAccess | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   // Restore a persisted session on first load.
   useEffect(() => {
@@ -29,9 +32,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .finally(() => setLoading(false));
   }, []);
 
-  // (Re)load permissions and menus whenever the signed-in user changes.
+  // The main process changed the sign-in by itself (docs/OFFLINE_SIGN_IN.md): an offline sign-in
+  // was confirmed online (same user, new sign-in info) or the user was signed out, with why.
+  useEffect(
+    () =>
+      window.api.onAuthChanged((change) => {
+        setUser(change.user);
+        if (!change.user) setNotice(change.message);
+      }),
+    [],
+  );
+
+  // (Re)load permissions and menus whenever the signed-in user changes (not when only the
+  // sign-in info of the same user changes).
+  const userId = user?.id ?? null;
+  const userRole = user?.role ?? 'staff';
   useEffect(() => {
-    if (!user) {
+    if (!userId) {
       setAccess(null);
       setOrgFormat(null);
       // Signed out (or still restoring the session): keep this computer's last colour, so the
@@ -43,24 +60,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .getMyAccess()
       .then((a) => {
         if (cancelled) return;
-        const next = a ?? { role: user.role, org: null, permissions: [], menus: [] };
+        const next = a ?? { role: userRole, org: null, permissions: [], menus: [] };
         setOrgFormat(next.org); // before the pages render, so money/dates use the organization's settings
         applyBrand(next.org?.brandColor); // the business's app colour
         setAccess(next);
       })
       .catch(() => {
-        if (!cancelled) setAccess({ role: user.role, org: null, permissions: [], menus: [] });
+        if (!cancelled) setAccess({ role: userRole, org: null, permissions: [], menus: [] });
       });
     return () => {
       cancelled = true;
     };
-  }, [user]);
+  }, [userId, userRole]);
 
   const can = (permission: string): boolean => !!access?.permissions.includes(permission);
 
   const signIn = async (email: string, password: string): Promise<AuthResult> => {
     const result = await window.api.signIn(email, password);
-    if (result.success && result.user) setUser(result.user);
+    if (result.success && result.user) {
+      setNotice(null);
+      setUser(result.user);
+    }
     return result;
   };
 
@@ -70,7 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, access, can, signIn, signOut }}>
+    <AuthContext.Provider value={{ user, loading, access, can, signIn, signOut, notice }}>
       {children}
     </AuthContext.Provider>
   );
