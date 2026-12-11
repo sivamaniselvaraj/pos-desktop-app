@@ -91,7 +91,13 @@ export const TableCardView = memo(function TableCardView({
               <b>{formatCurrency(table.orderTotalAmount ?? 0)}</b>
             </div>
             <div className={styles.cardTime}>
-                {orderCount > 0 && `${orderCount} ${orderCount === 1 ? 'order' : 'orders'} ·`}
+
+                {orderCount > 0 && (
+                <>
+                  <Icon name="orders" size={11} />
+                  {orderCount}
+                </>
+                )}
                 <Icon name="timer" size={11} />
                 <ElapsedMinutes createdAt={table.orderCreatedAt} plain/>
             </div>

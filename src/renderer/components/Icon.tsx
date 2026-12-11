@@ -79,13 +79,6 @@ const paths: Record<IconName, ReactElement> = {
       <rect x="16" y="4" width="3" height="15" fill="currentColor" />
     </>
   ),
-  orders: (
-    <>
-    <path fill="none"
-        stroke="currentColor"
-        strokeWidth="2" d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z M3.27 6.96L12 12.01l8.73-5.05 M12 22.08V12" />
-    </>
-  ),
   settings: (
     <>
       <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" strokeWidth="2" />
@@ -382,6 +375,15 @@ const paths: Record<IconName, ReactElement> = {
       <line x1="22" y1="6" x2="22" y2="20" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
       <polyline fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" points="22 14 19 14 19 20" />
     </>
+  ),
+  // Receipt with a torn bottom edge and three item lines (Orders menu, 2026-12-11).
+  orders: (
+    <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M5 2h14v20l-2.33-1.5L14.33 22 12 20.5 9.67 22 7.33 20.5 5 22z" />
+      <line x1="9" y1="7" x2="15" y2="7" />
+      <line x1="9" y1="11" x2="15" y2="11" />
+      <line x1="9" y1="15" x2="13" y2="15" />
+    </g>
   ),
     // Arrow into a tray (export / save a file).
   download: (

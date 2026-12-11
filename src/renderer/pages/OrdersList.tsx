@@ -666,7 +666,7 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
                       </button>
                         {grouped && (
                           <span className={styles.editedBadge} title="This invoice groups multiple orders/rounds">
-                            {r.orderCount} orders
+                            {r.orderCount} <Icon name="orders" size={11} />
                           </span>
                         )}
                         {r.cancelledCount > 0 && r.cancelledCount < r.orderCount && (
