@@ -1314,6 +1314,163 @@ $$;
 grant execute on function user_effective_access(uuid) to authenticated;
 
 -- ---------------------------------------------------------------------------
+-- EDITOR APPROVAL (second factor for edit / delete / cancel)
+-- ---------------------------------------------------------------------------
+-- Since 2026-11-30 an editor approves with their approval PIN only
+-- (verify_editor_pin below, docs/APPROVAL_PIN.md). The editor email +
+-- password check is removed.
+drop function if exists verify_editor_approval(uuid, text, text);
+drop function if exists verify_editor_approval(uuid, text, text, text);
+
+-- ---------------------------------------------------------------------------
+-- APPROVAL PIN (2026-11-30, docs/APPROVAL_PIN.md)
+-- ---------------------------------------------------------------------------
+-- Edit / remove / cancel are approved with an editor's PIN (4 to 6 digits)
+-- instead of the editor's email and password. An admin (users.manage) sets
+-- each editor's PIN in User management; it is kept only as a bcrypt hash in
+-- editor_approval_pins (RLS on, no policies: only these functions read it).
+-- A PIN is unique among the editors of an outlet, so the PIN alone says who
+-- approved. Throttle: 5 wrong PINs in 10 minutes from the same signed-in user
+-- lock PIN approvals for that user for the rest of the window (keyed on the
+-- user asking, so a wrong guess cannot lock an editor out of every counter).
+-- Replaces the editor email + password check. The PIN is checked online for now; caching the hashes for offline approval
+-- comes with offline edits (docs/OFFLINE_MODE.md).
+drop function if exists verify_editor_pin(uuid, text);
+create or replace function verify_editor_pin(p_outlet_id uuid, p_pin text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_pin text := trim(coalesce(p_pin, ''));
+  v_failures integer;
+  v_id uuid;
+  v_email text;
+begin
+  if v_pin !~ '^[0-9]{4,6}$' then
+    return jsonb_build_object('error', 'Enter the editor''s approval PIN (4 to 6 digits)');
+  end if;
+
+  select count(*) into v_failures
+  from editor_approval_attempts a
+  where a.outlet_id = p_outlet_id
+    and a.username = 'pin'
+    and a.requested_by is not distinct from auth.uid()
+    and not a.succeeded
+    and a.attempted_at > now() - interval '10 minutes';
+  if v_failures >= 5 then
+    return jsonb_build_object('error', 'Too many wrong PINs. Try again in a few minutes.');
+  end if;
+
+  select pr.user_id, coalesce(u.email, pr.email)
+    into v_id, v_email
+  from editor_approval_pins ep
+  join profiles pr on pr.user_id = ep.user_id
+  left join auth.users u on u.id = pr.user_id
+  where pr.role = 'editor'
+    and pr.is_active
+    and pr.outlet_id = p_outlet_id
+    and crypt(v_pin, ep.pin_hash) = ep.pin_hash
+  limit 1;
+
+  if v_id is not null then
+    delete from editor_approval_attempts
+     where outlet_id = p_outlet_id and username = 'pin'
+       and requested_by is not distinct from auth.uid() and not succeeded;
+    insert into editor_approval_attempts (outlet_id, username, requested_by, succeeded)
+    values (p_outlet_id, 'pin', auth.uid(), true);
+    return jsonb_build_object('editor_id', v_id, 'editor_email', v_email);
+  end if;
+
+  insert into editor_approval_attempts (outlet_id, username, requested_by, succeeded)
+  values (p_outlet_id, 'pin', auth.uid(), false);
+  return jsonb_build_object('error', 'Wrong approval PIN');
+end;
+$$;
+revoke execute on function verify_editor_pin(uuid, text) from public;
+revoke execute on function verify_editor_pin(uuid, text) from authenticated;
+
+-- set_editor_pin(): an admin (users.manage) sets or clears (p_pin null) the
+-- approval PIN of an editor of their organization. Refuses a PIN another
+-- active editor of the same outlet already uses (it would not say who approved).
+create or replace function set_editor_pin(p_user_id uuid, p_pin text)
+returns void
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_org uuid := current_org_id();
+  v_outlet uuid;
+  v_role text;
+  v_pin text := trim(coalesce(p_pin, ''));
+begin
+  if not has_permission('users.manage') or v_org is null then
+    raise exception 'Only admins can set approval PINs';
+  end if;
+  select pr.outlet_id, pr.role into v_outlet, v_role
+    from profiles pr where pr.user_id = p_user_id and pr.org_id = v_org;
+  if not found then
+    raise exception 'User not found';
+  end if;
+  if v_pin = '' then
+    delete from editor_approval_pins where user_id = p_user_id;
+    return;
+  end if;
+  if v_role <> 'editor' then
+    raise exception 'Only editors approve changes; give this user the editor role first';
+  end if;
+  if v_outlet is null then
+    raise exception 'Set the editor''s outlet first';
+  end if;
+  if v_pin !~ '^[0-9]{4,6}$' then
+    raise exception 'The PIN must be 4 to 6 digits';
+  end if;
+  if exists (
+    select 1 from editor_approval_pins ep
+    join profiles pr on pr.user_id = ep.user_id
+    where ep.user_id <> p_user_id and pr.outlet_id = v_outlet and pr.role = 'editor' and pr.is_active
+      and crypt(v_pin, ep.pin_hash) = ep.pin_hash
+  ) then
+    raise exception 'Another editor of this outlet uses this PIN. Choose a different one.';
+  end if;
+  insert into editor_approval_pins (user_id, outlet_id, pin_hash, set_by, set_at)
+  values (p_user_id, v_outlet, crypt(v_pin, gen_salt('bf')), auth.uid(), now())
+  on conflict (user_id) do update
+    set outlet_id = excluded.outlet_id, pin_hash = excluded.pin_hash,
+        set_by = excluded.set_by, set_at = excluded.set_at;
+end;
+$$;
+grant execute on function set_editor_pin(uuid, text) to authenticated;
+
+-- Which editors of the caller's organization have a PIN (never the PIN), for User management.
+create or replace function list_editor_pins()
+returns table (user_id uuid, set_at timestamptz)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select ep.user_id, ep.set_at
+  from editor_approval_pins ep
+  join profiles pr on pr.user_id = ep.user_id
+  where has_permission('users.manage') and pr.org_id = current_org_id();
+$$;
+grant execute on function list_editor_pins() to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- NOTE: src/main/ordersListManager.ts now reads the item/order with plain
+-- .from('order_items')/.from('orders') SELECTs first (easier to see/debug
+-- than an opaque rpc() call — see assertItemEditable() there), gated by the
+-- "staff read own outlet order items/orders" RLS policies in db/schema.sql.
+-- The actual write — update + audit insert + totals recompute — still comes
+-- through edit_order_item()/delete_order_item() below, unchanged: those
+-- three writes need to succeed or fail together, which one security-definer
+-- function call gives for free and several separate client requests don't.
+-- ---------------------------------------------------------------------------
+
+-- ---------------------------------------------------------------------------
 -- edit_order_item(): change QUANTITY only on one line item — price is not
 -- editable (see below). Every edit is
 -- audited (before/after snapshot + who/when/optional reason), and
@@ -1346,13 +1503,15 @@ drop function if exists edit_order_item(uuid, uuid, integer, text);
 -- Every successful edit is written to BOTH order_item_audit (what the
 -- Orders List activity log reads) and app_activity_log (the outlet-wide
 -- activity trail), inside the same transaction as the edit itself.
+-- Approval PIN (2026-11-30): approved with p_editor_pin only (docs/APPROVAL_PIN.md).
+drop function if exists edit_order_item(uuid, uuid, integer, text, text, text);
+drop function if exists edit_order_item(uuid, uuid, integer, text, text, text, text);
 create or replace function edit_order_item(
   p_outlet_id uuid,
   p_order_item_id uuid,
   p_quantity integer,
   p_reason text,
-  p_editor_username text,
-  p_editor_password text
+  p_editor_pin text
 )
 returns jsonb
 language plpgsql
@@ -1385,11 +1544,11 @@ begin
     raise exception 'Not authorized, item not found, or the order is not editable in its current status';
   end if;
 
-  -- Second factor: an 'editor' account's username + password, every call.
+  -- Second factor: an editor's approval PIN, every call.
   -- Checked only AFTER the caller proved authorized above (see
-  -- verify_editor_approval). A bad credential returns, not raises, so the
+  -- verify_editor_pin). A wrong PIN returns, not raises, so the
   -- failed-attempt row survives; nothing has been modified yet at this point.
-  v_approval := verify_editor_approval(p_outlet_id, p_editor_username, p_editor_password);
+  v_approval := verify_editor_pin(p_outlet_id, p_editor_pin);
   if v_approval ? 'error' then
     return jsonb_build_object('ok', false, 'error', v_approval->>'error');
   end if;
@@ -1404,6 +1563,13 @@ begin
          edited_by = auth.uid()
    where id = p_order_item_id
    returning to_jsonb(order_items.*) into v_new;
+
+  insert into order_item_audit (order_item_id, order_id, action, changed_by, old_values, new_values)
+  values (
+    p_order_item_id, v_order_id, 'edit', auth.uid(),
+    v_old, v_new || jsonb_build_object('reason', p_reason,
+                                       'approved_by', v_approval->>'editor_email')
+  );
 
   perform recompute_order_totals(v_order_id);
 
@@ -1431,99 +1597,7 @@ begin
 end;
 $$;
 
-grant execute on function edit_order_item(uuid, uuid, integer, text, text, text) to authenticated;
-
--- ---------------------------------------------------------------------------
--- EDITOR APPROVAL (second factor for edit / delete / cancel)
--- ---------------------------------------------------------------------------
--- edit_order_item(), delete_order_item() and cancel_order() each require the
--- username (email) + password of a DIFFERENT account whose profile role is
--- 'editor' (same outlet, active) on EVERY call — there is no remembered
--- approval. The check lives here, inside the same transaction as the change,
--- so it cannot be skipped by calling the RPCs directly.
---
--- Passwords are verified against auth.users.encrypted_password with
--- pgcrypto's crypt() (Supabase stores bcrypt there). This never creates a
--- session or touches the signed-in user's login.
---
--- Failed attempts are logged and throttled: 5 failures for the same username
--- in 10 minutes locks that editor account out of approvals for the rest of
--- the window. A wrong/locked/unknown credential RETURNS an error object
--- instead of raising — raising would roll back the very row that records the
--- failed attempt, defeating the throttle. Callers therefore return jsonb
--- {ok:false,error} for credential problems (and still raise for
--- authorization problems, which are checked BEFORE credentials so an
--- unauthorized caller can't use this to guess editor passwords).
---
--- Internal helper: EXECUTE is revoked from everyone; only the security-
--- definer RPCs below call it.
-drop function if exists verify_editor_approval(uuid, text, text);
-
-create or replace function verify_editor_approval(
-  p_outlet_id uuid,
-  p_username text,
-  p_password text
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public, extensions
-as $$
-declare
-  v_user text := lower(trim(coalesce(p_username, '')));
-  v_id uuid;
-  v_email text;
-  v_hash text;
-  v_failures integer;
-begin
-  if v_user = '' or p_password is null or p_password = '' then
-    return jsonb_build_object('error', 'Editor username and password are required');
-  end if;
-
-  select count(*) into v_failures
-  from editor_approval_attempts a
-  where a.outlet_id = p_outlet_id
-    and lower(a.username) = v_user
-    and not a.succeeded
-    and a.attempted_at > now() - interval '10 minutes';
-
-  if v_failures >= 5 then
-    return jsonb_build_object('error',
-      'Too many failed attempts for this editor account. Try again in a few minutes.');
-  end if;
-
-  select u.id, u.email, u.encrypted_password
-    into v_id, v_email, v_hash
-  from auth.users u
-  join profiles pr on pr.user_id = u.id
-  where lower(u.email) = v_user
-    --and pr.role = 'editor'
-    and pr.is_active
-    and pr.outlet_id = p_outlet_id;
-
-  if v_id is not null and v_hash is not null and crypt(p_password, v_hash) = v_hash then
-    delete from editor_approval_attempts
-     where outlet_id = p_outlet_id and lower(username) = v_user and not succeeded;
-    insert into editor_approval_attempts (outlet_id, username, requested_by, succeeded)
-    values (p_outlet_id, v_user, auth.uid(), true);
-    return jsonb_build_object('editor_id', v_id, 'editor_email', v_email);
-  end if;
-
-  -- Unknown user / not an editor / wrong password all look identical to the
-  -- caller. Burn a comparable amount of time when the user wasn't found so
-  -- response timing doesn't reveal which usernames exist.
-  if v_id is null then
-    perform crypt(p_password, gen_salt('bf'));
-  end if;
-
-  insert into editor_approval_attempts (outlet_id, username, requested_by, succeeded)
-  values (p_outlet_id, v_user, auth.uid(), false);
-  return jsonb_build_object('error', 'Invalid editor username or password');
-end;
-$$;
-
-revoke execute on function verify_editor_approval(uuid, text, text) from public;
-revoke execute on function verify_editor_approval(uuid, text, text) from authenticated;
+grant execute on function edit_order_item(uuid, uuid, integer, text, text) to authenticated;
 
 
 -- ---------------------------------------------------------------------------
@@ -1535,12 +1609,14 @@ drop function if exists delete_order_item(uuid, uuid, text);
 
 -- Same outlet-parameter / mandatory-reason / dual-audit-write rules as
 -- edit_order_item above.
+-- Approval PIN (2026-11-30): approved with p_editor_pin only (docs/APPROVAL_PIN.md).
+drop function if exists delete_order_item(uuid, uuid, text, text, text);
+drop function if exists delete_order_item(uuid, uuid, text, text, text, text);
 create or replace function delete_order_item(
   p_outlet_id uuid,
   p_order_item_id uuid,
   p_reason text,
-  p_editor_username text,
-  p_editor_password text
+  p_editor_pin text
 )
 returns jsonb
 language plpgsql
@@ -1579,8 +1655,8 @@ begin
     raise exception 'This is the only item in the order. Cancel the order instead of removing its last item';
   end if;
 
-  -- Second factor — see edit_order_item / verify_editor_approval.
-  v_approval := verify_editor_approval(p_outlet_id, p_editor_username, p_editor_password);
+  -- Second factor — see edit_order_item / verify_editor_pin.
+  v_approval := verify_editor_pin(p_outlet_id, p_editor_pin);
   if v_approval ? 'error' then
     return jsonb_build_object('ok', false, 'error', v_approval->>'error');
   end if;
@@ -1592,6 +1668,13 @@ begin
          edited_by = auth.uid()
    where id = p_order_item_id
    returning to_jsonb(order_items.*) into v_new;
+
+  insert into order_item_audit (order_item_id, order_id, action, changed_by, old_values, new_values)
+  values (
+    p_order_item_id, v_order_id, 'delete', auth.uid(),
+    v_old, v_new || jsonb_build_object('reason', p_reason,
+                                       'approved_by', v_approval->>'editor_email')
+  );
 
   perform recompute_order_totals(v_order_id);
 
@@ -1620,7 +1703,8 @@ begin
 end;
 $$;
 
-grant execute on function delete_order_item(uuid, uuid, text, text, text) to authenticated;
+grant execute on function delete_order_item(uuid, uuid, text, text) to authenticated;
+
 
 -- ---------------------------------------------------------------------------
 -- cancel_order(): mandatory reason, manager/owner/admin only. Frees the
@@ -1637,12 +1721,14 @@ drop function if exists cancel_order(uuid, uuid, text);
 -- p_outlet_id: same explicit-outlet rule as edit_order_item/list_orders —
 -- caller must be manager/owner/admin of THAT outlet and the order must
 -- belong to it. The cancellation is also recorded in app_activity_log.
+-- Approval PIN (2026-11-30): approved with p_editor_pin only (docs/APPROVAL_PIN.md).
+drop function if exists cancel_order(uuid, uuid, text, text, text);
+drop function if exists cancel_order(uuid, uuid, text, text, text, text);
 create or replace function cancel_order(
   p_outlet_id uuid,
   p_order_id uuid,
   p_reason text,
-  p_editor_username text,
-  p_editor_password text
+  p_editor_pin text
 )
 returns jsonb
 language plpgsql
@@ -1676,8 +1762,8 @@ begin
     raise exception 'Payment is already recorded for this order, so it cannot be cancelled';
   end if;
 
-  -- Second factor — see edit_order_item / verify_editor_approval.
-  v_approval := verify_editor_approval(p_outlet_id, p_editor_username, p_editor_password);
+  -- Second factor — see edit_order_item / verify_editor_pin.
+  v_approval := verify_editor_pin(p_outlet_id, p_editor_pin);
   if v_approval ? 'error' then
     return jsonb_build_object('ok', false, 'error', v_approval->>'error');
   end if;
@@ -1719,7 +1805,133 @@ begin
 end;
 $$;
 
-grant execute on function cancel_order(uuid, uuid, text, text, text) to authenticated;
+grant execute on function cancel_order(uuid, uuid, text, text) to authenticated;
+
+
+-- ---------------------------------------------------------------------------
+-- cancel_invoice(): "cancel all" for a dine-in table sitting — cancels every
+-- not-yet-cancelled order (round) sharing one invoice_number in ONE
+-- transaction, with ONE editor approval for the whole table. Cancelling a
+-- single round stays cancel_order() above.
+--
+-- Same rules as cancel_order: reason required; caller must be
+-- manager/owner/admin of p_outlet_id and the invoice must belong to that
+-- outlet (authorization raises, and is checked BEFORE editor credentials);
+-- bad credentials return {ok:false,error}. Additionally refuses if ANY round
+-- already has a payment recorded — a paid sitting can't be cancelled, and
+-- cancelling "all but the paid one" would leave a half-cancelled invoice.
+-- Settled-but-unpaid (completed) rounds ARE cancelled along with open ones.
+-- Frees the table once at the end, and writes one app_activity_log row per
+-- round cancelled (activity 'cancel_order', invoice + editor in
+-- order_details) so the per-order trail matches single cancels.
+-- ---------------------------------------------------------------------------
+drop function if exists cancel_invoice(uuid, text, text, text, text);
+
+-- Approval PIN (2026-11-30): approved with p_editor_pin only (docs/APPROVAL_PIN.md).
+drop function if exists cancel_invoice(uuid, text, text, text, text);
+drop function if exists cancel_invoice(uuid, text, text, text, text, text);
+create or replace function cancel_invoice(
+  p_outlet_id uuid,
+  p_invoice_number text,
+  p_reason text,
+  p_editor_pin text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_approval jsonb;
+  v_ids uuid[];
+  v_table_ids uuid[];
+  v_id uuid;
+  v_tid uuid;
+  v_order jsonb;
+begin
+  if p_reason is null or trim(p_reason) = '' then
+    raise exception 'A reason is required to cancel an order';
+  end if;
+
+  if not exists (
+    select 1 from profiles p
+    where p.user_id = auth.uid()
+      and has_permission('orders.cancel')
+      and p.outlet_id = p_outlet_id
+  ) then
+    raise exception 'Not authorized, or invoice not found';
+  end if;
+
+  select array_agg(o.id order by o.order_number)
+    into v_ids
+  from orders o
+  where o.outlet_id = p_outlet_id
+    and o.invoice_number = p_invoice_number
+    and o.status <> 'cancelled';
+
+  if v_ids is null then
+    raise exception 'No cancellable orders found for this invoice (already cancelled, or not found)';
+  end if;
+
+  if exists (
+    select 1 from orders o
+    where o.outlet_id = p_outlet_id
+      and o.invoice_number = p_invoice_number
+      and o.payment_details is not null
+  ) then
+    raise exception 'Payment is already recorded for this invoice, so it cannot be cancelled';
+  end if;
+
+  v_approval := verify_editor_pin(p_outlet_id, p_editor_pin);
+  if v_approval ? 'error' then
+    return jsonb_build_object('ok', false, 'error', v_approval->>'error');
+  end if;
+
+  select array_agg(distinct o.table_id) filter (where o.table_id is not null)
+    into v_table_ids
+  from orders o where o.id = any (v_ids);
+
+  update orders
+     set status = 'cancelled',
+         cancel_reason = trim(p_reason),
+         cancelled_by = auth.uid(),
+         cancelled_at = now()
+   where id = any (v_ids);
+
+  foreach v_id in array v_ids loop
+    select jsonb_build_object(
+             'order_number', o.order_number, 'invoice_number', o.invoice_number,
+             'table_id', o.table_id, 'order_type', o.order_type,
+             'status', o.status, 'total_amount', o.total_amount,
+             'cancelled_with', v_ids, 'scope', 'invoice',
+             'approved_by', v_approval->>'editor_email',
+             'approved_by_id', v_approval->>'editor_id')
+      into v_order
+    from orders o where o.id = v_id;
+
+    insert into app_activity_log
+      (order_id, order_item_id, old_quantity, new_quantity, changed_by, changed_at,
+       created_at, order_details, reason, activity)
+    values (v_id, null, null, null, auth.uid(), now(), now(), v_order::json,
+            trim(p_reason), 'cancel_order');
+  end loop;
+
+  if v_table_ids is not null then
+    foreach v_tid in array v_table_ids loop
+      if not exists (
+        select 1 from orders
+        where table_id = v_tid and status not in ('completed', 'cancelled')
+      ) then
+        update tables set state = 'open' where id = v_tid;
+      end if;
+    end loop;
+  end if;
+
+  return jsonb_build_object('ok', true, 'cancelled', cardinality(v_ids));
+end;
+$$;
+
+grant execute on function cancel_invoice(uuid, text, text, text) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- complete_order(): manual status change from the Orders List page (and the
@@ -1822,128 +2034,6 @@ $$;
 
 grant execute on function complete_invoice(text) to authenticated;
 
--- ---------------------------------------------------------------------------
--- cancel_invoice(): "cancel all" for a dine-in table sitting — cancels every
--- not-yet-cancelled order (round) sharing one invoice_number in ONE
--- transaction, with ONE editor approval for the whole table. Cancelling a
--- single round stays cancel_order() above.
---
--- Same rules as cancel_order: reason required; caller must be
--- manager/owner/admin of p_outlet_id and the invoice must belong to that
--- outlet (authorization raises, and is checked BEFORE editor credentials);
--- bad credentials return {ok:false,error}. Additionally refuses if ANY round
--- already has a payment recorded — a paid sitting can't be cancelled, and
--- cancelling "all but the paid one" would leave a half-cancelled invoice.
--- Settled-but-unpaid (completed) rounds ARE cancelled along with open ones.
--- Frees the table once at the end, and writes one app_activity_log row per
--- round cancelled (activity 'cancel_order', invoice + editor in
--- order_details) so the per-order trail matches single cancels.
--- ---------------------------------------------------------------------------
-drop function if exists cancel_invoice(uuid, text, text, text, text);
-
-create or replace function cancel_invoice(
-  p_outlet_id uuid,
-  p_invoice_number text,
-  p_reason text,
-  p_editor_username text,
-  p_editor_password text
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  v_approval jsonb;
-  v_ids uuid[];
-  v_table_ids uuid[];
-  v_id uuid;
-  v_tid uuid;
-  v_order jsonb;
-begin
-  if p_reason is null or trim(p_reason) = '' then
-    raise exception 'A reason is required to cancel an order';
-  end if;
-
-  if not exists (
-    select 1 from profiles p
-    where p.user_id = auth.uid()
-      and has_permission('orders.cancel')
-      and p.outlet_id = p_outlet_id
-  ) then
-    raise exception 'Not authorized, or invoice not found';
-  end if;
-
-  select array_agg(o.id order by o.order_number)
-    into v_ids
-  from orders o
-  where o.outlet_id = p_outlet_id
-    and o.invoice_number = p_invoice_number
-    and o.status <> 'cancelled';
-
-  if v_ids is null then
-    raise exception 'No cancellable orders found for this invoice (already cancelled, or not found)';
-  end if;
-
-  if exists (
-    select 1 from orders o
-    where o.outlet_id = p_outlet_id
-      and o.invoice_number = p_invoice_number
-      and o.payment_details is not null
-  ) then
-    raise exception 'Payment is already recorded for this invoice, so it cannot be cancelled';
-  end if;
-
-  v_approval := verify_editor_approval(p_outlet_id, p_editor_username, p_editor_password);
-  if v_approval ? 'error' then
-    return jsonb_build_object('ok', false, 'error', v_approval->>'error');
-  end if;
-
-  select array_agg(distinct o.table_id) filter (where o.table_id is not null)
-    into v_table_ids
-  from orders o where o.id = any (v_ids);
-
-  update orders
-     set status = 'cancelled',
-         cancel_reason = trim(p_reason),
-         cancelled_by = auth.uid(),
-         cancelled_at = now()
-   where id = any (v_ids);
-
-  foreach v_id in array v_ids loop
-    select jsonb_build_object(
-             'order_number', o.order_number, 'invoice_number', o.invoice_number,
-             'table_id', o.table_id, 'order_type', o.order_type,
-             'status', o.status, 'total_amount', o.total_amount,
-             'cancelled_with', v_ids, 'scope', 'invoice',
-             'approved_by', v_approval->>'editor_email',
-             'approved_by_id', v_approval->>'editor_id')
-      into v_order
-    from orders o where o.id = v_id;
-
-    insert into app_activity_log
-      (order_id, order_item_id, old_quantity, new_quantity, changed_by, changed_at,
-       created_at, order_details, reason, activity)
-    values (v_id, null, null, null, auth.uid(), now(), now(), v_order::json,
-            trim(p_reason), 'orders.cancelled');
-  end loop;
-
-  if v_table_ids is not null then
-    foreach v_tid in array v_table_ids loop
-      if not exists (
-        select 1 from orders
-        where table_id = v_tid and status not in ('completed', 'cancelled')
-      ) then
-        update tables set status = 'available' where id = v_tid;
-      end if;
-    end loop;
-  end if;
-
-  return jsonb_build_object('ok', true, 'cancelled', cardinality(v_ids));
-end;
-$$;
-
-grant execute on function cancel_invoice(uuid, text, text, text, text) to authenticated;
 
 -- ============================================================================
 -- get_sales_by_order_type() / get_sales_by_type_bucketed(): order-type

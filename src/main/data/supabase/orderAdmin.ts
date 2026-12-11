@@ -160,6 +160,7 @@ export const orderAdmin: OrderAdminRepository = {
       .from('order_items')
       .select('id, order_id')
       .eq('id', orderItemId)
+      .neq('status', 'Served')
       .single();
     if (itemErr || !item) return false;
     const { data: order, error: orderErr } = await supabase
