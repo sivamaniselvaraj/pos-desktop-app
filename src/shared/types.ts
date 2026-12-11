@@ -42,7 +42,7 @@ export type OrderListStatus = 'active' | 'completed' | 'cancelled';
 // ---- HTTP contract (Android app -> local server) ----
 export type PrintType = 'bill' | 'kot' | 'settle' | 'kot-only';
 
-export type PrintMethod = 'direct' | 'html' | 'image';
+export type PrintMethod = 'direct' | 'html' | 'image' | 'canvas';
 
 export type SettleOrderType = 'dine_in' | 'takeaway';
 

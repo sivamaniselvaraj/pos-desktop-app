@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useConfirm } from '../context/ConfirmContext';
+import shared from '../styles/shared.module.css';
 import styles from './styles/Settings.module.css';
 import { Icon } from '../components/Icon';
 import { useAuth } from '../auth/AuthContext';
@@ -134,7 +135,7 @@ export function Settings() {
       const list = await window.api.getPrinters(true); // fresh list, not the 60 s cache
       setOsPrinters(list ?? []);
       const method = await window.api.getPrintMethod();
-      setPrintMethodState(method === 'html' || method === 'image' ? method : 'direct');
+      setPrintMethodState(method === 'html' || method === 'image' || method === 'canvas' ? method : 'direct');
       const addr = (await window.api.getPrinterAddresses()) ?? {};
       setAddresses(addr);
       setAddressDraft(addr);
@@ -316,6 +317,8 @@ export function Settings() {
           ? 'Printing bills and KOTs as HTML'
           : method === 'image'
             ? 'Printing bills and KOTs as an image (ESC/POS)'
+            : method === 'canvas'
+              ? 'Printing bills and KOTs drawn with Canvas (ESC/POS)'
             : 'Printing bills and KOTs directly (ESC/POS)',
       );
     } catch (err) {
@@ -415,7 +418,7 @@ export function Settings() {
 
       {tab === 'kot' && canKot && (
         <div className={styles.container}>
-          <small className={styles.hint}>
+          <small className={shared.settingsHint}>
             Steps a KOT moves through, and how its card colour changes with waiting time. Applies to this outlet.
           </small>
           <KotWorkflow />
@@ -424,7 +427,7 @@ export function Settings() {
 
       {tab === 'discounts' && canDiscounts && (
         <div className={styles.container}>
-          <small className={styles.hint}>
+          <small className={shared.settingsHint}>
             The discount percentages staff can choose when giving a discount on an order. Applies to this outlet.
           </small>
           <DiscountSettings />
@@ -464,14 +467,14 @@ export function Settings() {
         }
       >
         {/* Printers */}
-        <div className={styles.section}>
-          <h2 className={styles.sectionTitle}>
+        <div className={shared.settingsSection}>
+          <h2 className={shared.settingsTitle}>
             <Icon name="printer" size={20} />
             Printers
           </h2>
 
           {osPrinters.length === 0 && (
-            <small className={styles.hint}>
+            <small className={shared.settingsHint}>
               No installed printers found. Install the printer in the OS first
               (Windows: Settings → Printers &amp; scanners; macOS: System Settings →
               Printers &amp; Scanners) and reopen this page, or add a network printer by its IP address below.
@@ -481,7 +484,7 @@ export function Settings() {
           <div className={styles.printerCard} style={{ marginBottom: 12 }}>
             <div>
               <div className={styles.printerName}>Print method</div>
-              <small className={styles.hint}>
+              <small className={shared.settingsHint}>
                 Direct sends ESC/POS text to the printer. HTML renders the bill and KOT as a page and prints it
                 through the printer driver (72 mm, no dialog). Image renders the same page and sends it to the
                 printer as dots (any language and ₹, no driver settings involved). Use Test to compare.
@@ -495,6 +498,7 @@ export function Settings() {
               <option value="direct">Direct (ESC/POS)</option>
               <option value="html">HTML (via driver)</option>
               <option value="image">Image (ESC/POS)</option>
+              <option value="canvas">Canvas (ESC/POS, test)</option>
             </select>
           </div>
 
@@ -600,14 +604,14 @@ export function Settings() {
             get_invoice_sequence_status()/reset_invoice_sequence() RPCs, this
             just hides the panel for everyone else. */}
         {canInvoicing && (
-          <div className={styles.section}>
-            <h2 className={styles.sectionTitle}>
+          <div className={shared.settingsSection}>
+            <h2 className={shared.settingsTitle}>
               <Icon name="print" size={20} />
               Invoicing
             </h2>
 
             {invoiceLoading ? (
-              <small className={styles.hint}>Loading…</small>
+              <small className={shared.settingsHint}>Loading…</small>
             ) : invoiceStatus ? (
               <div className={styles.printerCardWrap}>
                 <div className={styles.printerCard}>
@@ -616,7 +620,7 @@ export function Settings() {
                       {invoiceStatus.currentSeq} invoice{invoiceStatus.currentSeq === 1 ? '' : 's'}{' '}
                       issued since last reset
                     </div>
-                    <small className={styles.hint}>
+                    <small className={shared.settingsHint}>
                       {invoiceStatus.lastResetAt
                         ? `Last reset ${formatDateTime(invoiceStatus.lastResetAt)}${
                             invoiceStatus.resetByName ? ` by ${invoiceStatus.resetByName}` : ''
@@ -644,12 +648,12 @@ export function Settings() {
 
         {/* Mobile devices — needs users.manage. Each phone has its own token, shown once. */}
         {canDevices && (
-          <div className={styles.section}>
-            <h2 className={styles.sectionTitle}>
+          <div className={shared.settingsSection}>
+            <h2 className={shared.settingsTitle}>
               <Icon name="print" size={20} />
               Mobile devices
             </h2>
-            <small className={styles.hint}>
+            <small className={shared.settingsHint}>
               Only paired phones can place prints or read the menu. On the phone: sign in, enter this server
               address and the 6-digit code shown here. The code works once and expires after 5 minutes. Each phone
               is tied to the user who signed in on it and stops working if that user is deactivated.
@@ -662,7 +666,7 @@ export function Settings() {
               <div className={styles.tokenBox} role="alert">
                 <strong>Pairing code</strong>
                 <code style={{ fontSize: 32, letterSpacing: 8, textAlign: 'center' }}>{pairCode.code}</code>
-                <small className={styles.hint}>
+                <small className={shared.settingsHint}>
                   Expires in {Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, '0')}. Waiting for
                   the phone...
                 </small>
@@ -682,7 +686,7 @@ export function Settings() {
 
             <div className={styles.printersList}>
               {devices.length === 0 ? (
-                <small className={styles.hint}>No device is paired, so phones cannot reach the API.</small>
+                <small className={shared.settingsHint}>No device is paired, so phones cannot reach the API.</small>
               ) : (
                 devices.map((d) => (
                   <div key={d.id} className={styles.printerCard}>
@@ -692,14 +696,14 @@ export function Settings() {
                         {d.userName ? ` (${d.userName})` : ''}
                       </div>
                       {!d.valid && (
-                        <small className={styles.hint}>
+                        <small className={shared.settingsHint}>
                           Paired the old way and no longer accepted. Revoke it and pair the phone again.
                         </small>
                       )}
-                      <small className={styles.hint}>
+                      <small className={shared.settingsHint}>
                         {d.pinSet ? 'App PIN set' : 'No app PIN yet (the user sets it on the phone)'}
                       </small>
-                      <small className={styles.hint}>
+                      <small className={shared.settingsHint}>
                         Paired {formatDateTime(d.createdAt)}
                         {d.lastUsedAt ? `, last used ${formatDateTime(d.lastUsedAt)}` : ', never used'}
                       </small>

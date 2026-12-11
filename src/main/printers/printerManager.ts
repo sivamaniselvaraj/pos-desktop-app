@@ -5,11 +5,11 @@ import { config } from '../config';
 import type { FoodOrder, PrinterInfo, HeaderConfig } from '../../shared/types';
 import { printHtml, renderBillHtml, renderKotHtml, renderTestHtml } from './helpers/htmlPrintHelper';
 import { printImage } from './helpers/imagePrintHelper';
+import { printCanvas } from './helpers/canvasPrint';
 import { printBillEscPos, printKotEscPos, testPrintEscPos } from './helpers/epsPrintHelper';
-import { journalPrint, type PrintJournalEntry} from '../logger/logger';
-import { db } from '../data';
+import { journalPrint} from '../logger/logger';
 
-const electron = typeof process !== 'undefined' && process.versions && !!process.versions.electron;
+//const electron = typeof process !== 'undefined' && process.versions && !!process.versions.electron;
 
 const execFileAsync = promisify(execFile);
 const isWindows = process.platform === 'win32';
@@ -259,6 +259,11 @@ async function printOrderNow(order: FoodOrder, printerName:string, isDuplicate: 
     throw new Error('Printer device name is empty. Please configure a printer in Settings.');
   }
 
+  if (config.printMethod === 'canvas') {
+    await printCanvas({ kind: 'bill', order: order, isDuplicate: isDuplicate }, printerName);
+    return;
+  }
+
   if (config.printMethod === 'html') {
     await printHtml(renderBillHtml(order, isDuplicate), printerName);
     return;
@@ -301,6 +306,11 @@ async function printKotNow(order: FoodOrder, printerName: string): Promise<void>
     );
   }
 
+  if (config.printMethod === 'canvas') {
+    await printCanvas({ kind: 'kot', order: order}, name);
+    return;
+  }
+
   if (config.printMethod === 'html') {
     await printHtml(renderKotHtml(order), name);
     return;
@@ -329,6 +339,11 @@ export async function testPrint(target?: string): Promise<string> {
 async function testPrintNow(name: string): Promise<string> {
   if (!name) {
     throw new Error('No printer selected. Choose a printer first.');
+  }
+
+  if (config.printMethod === 'canvas') {
+    await printCanvas({ kind: 'test', printerName: name, method: 'canvas'}, name);
+    return `Test slip (canvas) sent to "${name}"`;
   }
 
   if (config.printMethod === 'html') {

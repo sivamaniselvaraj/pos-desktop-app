@@ -86,6 +86,14 @@ function parseAddress(addr: string): { host: string; port: number } {
 
 let chain: Promise<void> = Promise.resolve();
 
+/** Where an image job goes: straight to `address` when set, else the OS printer `device`. */
+export interface ImageTarget {
+  /** Used in messages. */
+  label: string;
+  device: string;
+  address: string;
+}
+
 /** Print an HTML page as an ESC/POS bit image (queued, one job at a time). */
 export function printImage(html: string, printerName: string): Promise<void> {
   const job = chain.then(() => printImageNow(html, printerName));
@@ -119,7 +127,7 @@ async function printImageNow(html: string, printerName: string): Promise<void> {
 
 // ---- HTML -> black and white dots ----------------------------------------------
 
-interface Dots {
+export interface Dots {
   width: number;
   height: number;
   /** 1 bit per dot, rows of width/8 bytes, MSB = leftmost, 1 = black. */
@@ -155,6 +163,8 @@ export async function renderToDots(html: string): Promise<Dots> {
   const ZOOM = zoom();
   try {
     win.setContentSize(DOTS, SLICE);
+    // Written into about:blank, not loaded from a file (printPage.ts): loadFile
+    // failed every time with ERR_FAILED (-2) on the Windows PC (2026-12-08).
     try {
         await loadPrintPage(win, html, 'image', 'image-job');
     } catch (err) {
@@ -209,7 +219,7 @@ export async function renderToDots(html: string): Promise<Dots> {
 }
 
 /** Drop blank rows at the bottom (keep a few for spacing). */
-function trimBottom(d: Dots): Dots {
+export function trimBottom(d: Dots): Dots {
   const rowBytes = d.width / 8;
   let last = d.height - 1;
   while (last > 0) {
@@ -241,7 +251,32 @@ export function toEscPos(d: Dots): Buffer {
 
 // ---- Sending -------------------------------------------------------------------
 
-function sendTcp(address: string, bytes: Buffer): Promise<void> {
+/** Turn a socket error into a sentence that says what to check. Exported for tests. */
+export function describeTcpError(host: string, port: number, code: string | undefined, raw: string): string {
+  const check =
+    `Check the IP address (hold FEED while switching the printer on to print a self-test page with it), ` +
+    `that this PC is on the same network, and that no firewall or antivirus blocks outgoing connections to port ${port}. ` +
+    `Test from PowerShell: Test-NetConnection ${host} -Port ${port}`;
+  switch (code) {
+    case 'ECONNREFUSED':
+      return (
+        `the printer at ${host} refused the connection on port ${port}. ` +
+        `Check the port (most printers use 9100) and that no other program is holding the printer.`
+      );
+    case 'ETIMEDOUT':
+    case 'EHOSTUNREACH':
+    case 'ENETUNREACH':
+    case 'EHOSTDOWN':
+      return `nothing answered at ${host}:${port} (${code}). ${check}.`;
+    case 'ENOTFOUND':
+    case 'EAI_AGAIN':
+      return `the address "${host}" could not be found. Enter the printer's IP address, for example 192.168.1.50.`;
+    default:
+      return `could not reach ${host}:${port} (${raw}). ${check}.`;
+  }
+}
+
+export function sendTcp(address: string, bytes: Buffer): Promise<void> {
   const { host, port } = parseAddress(address);
   return new Promise<void>((resolve, reject) => {
     const socket = net.createConnection({ host, port });
@@ -254,14 +289,10 @@ function sendTcp(address: string, bytes: Buffer): Promise<void> {
       else resolve();
     };
     socket.setTimeout(TCP_TIMEOUT_MS, () =>
-      finish(
-        new Error(
-          `no answer from ${host}:${port} within ${TCP_TIMEOUT_MS / 1000} s. Check the printer is on and the address is right.`,
-        ),
-      ),
+      finish(new Error(describeTcpError(host, port, 'ETIMEDOUT', `no answer within ${TCP_TIMEOUT_MS / 1000} s`))),
     );
-    socket.on('error', (err) =>
-      finish(new Error(`could not reach ${host}:${port} (${err.message}).`)),
+    socket.on('error', (err: NodeJS.ErrnoException) =>
+      finish(new Error(describeTcpError(host, port, err.code, err.message))),
     );
     socket.on('connect', () => {
       socket.end(bytes, () => finish());
@@ -270,6 +301,15 @@ function sendTcp(address: string, bytes: Buffer): Promise<void> {
 }
 
 // Fixed script: the printer name and data file arrive as environment variables.
+//
+// Windows can accept a RAW job (WritePrinter succeeds) and then fail it in the
+// queue, for example when the printer uses Windows' own network driver (IPP
+// class driver, WSD port, v4 driver) that does not take raw printer commands.
+// The queue then shows the job as "Deleted, Error" while the app used to report
+// success (seen on 2026-11-12 with an RP3200 plus(E)). So after sending, the
+// script watches the job for a few seconds and reports an error state, and every
+// failure names the printer's driver and port. Messages for the app start with
+// "VPOS:" (error, stderr) or "VPOS-WARN:" (stdout).
 const RAW_PRINT_PS = String.raw`
 $ErrorActionPreference = 'Stop'
 $name = $env:VPOS_PRINTER
@@ -310,7 +350,8 @@ public static class VposRawPrint {
       DOCINFO di = new DOCINFO();
       di.pDocName = "Virunthagam POS";
       di.pDataType = "RAW";
-      if (StartDocPrinter(h, 1, di) == 0) throw new Exception("StartDocPrinter failed, Windows error " + Marshal.GetLastWin32Error());
+      int job = StartDocPrinter(h, 1, di);
+      if (job == 0) throw Win("Starting a raw print job");
       try {
         StartPagePrinter(h);
         int written;
@@ -318,16 +359,67 @@ public static class VposRawPrint {
           throw new Exception("WritePrinter failed, Windows error " + Marshal.GetLastWin32Error());
         EndPagePrinter(h);
       } finally { EndDocPrinter(h); }
+      return job;
     } finally { ClosePrinter(h); }
   }
 }
 "@
-[VposRawPrint]::Send($env:VPOS_PRINTER, [System.IO.File]::ReadAllBytes($env:VPOS_FILE))
+  $id = [VposRawPrint]::Send($name, [System.IO.File]::ReadAllBytes($env:VPOS_FILE))
+} catch {
+  $e = $_.Exception
+  while ($e.InnerException) { $e = $e.InnerException }
+  Fail $e.Message
+}
+
+# Watch the job: gone from the queue or "Printed" is success; an error state is a failure.
+$deadline = (Get-Date).AddSeconds(8)
+$status = ''
+while ((Get-Date) -lt $deadline) {
+  $j = $null
+  try { $j = Get-PrintJob -PrinterName $name -ID $id -ErrorAction Stop } catch { exit 0 }
+  if (-not $j) { exit 0 }
+  $status = [string]$j.JobStatus
+  if ($status -match 'Error|Offline|PaperOut|Blocked|UserIntervention') {
+    try { Remove-PrintJob -InputObject $j -ErrorAction SilentlyContinue } catch {}
+    Fail ("Windows accepted the job but marked it '" + $status + "' in the print queue, so the printer did not take it")
+  }
+  if ($status -match 'Printed|Complete') { exit 0 }
+  Start-Sleep -Milliseconds 300
+}
+Write-Output ('VPOS-WARN: job ' + $id + ' still in the Windows queue after 8 s (status ''' + $status + '''; ' + (Get-VposPrinterInfo) + ')')
 `;
+
+/** What to try when Windows will not print a raw job. */
+const SPOOLER_HINT =
+  'The printer\'s Windows driver or port does not accept raw printer commands. Usually Windows set the printer up ' +
+  'with its own network driver ("IPP Class Driver" or a "WSD" port). Fix: enter the printer\'s IP address in ' +
+  'Settings > Printers (Image method), so the app sends to the printer directly, or install the maker\'s driver ' +
+  'with a "Standard TCP/IP" port.';
+
+/** Build the user-facing message from a failed PowerShell run. Exported for tests. */
+export function describeSpoolerFailure(err: {
+  stdout?: string | Buffer;
+  stderr?: string | Buffer;
+  code?: number | string | null;
+  killed?: boolean;
+  signal?: string | null;
+}): string {
+  if (err.killed || err.signal) return 'Windows did not take the job within 25 s. Check the printer is on and not paused in Windows.';
+  const out = `${err.stdout ?? ''}\n${err.stderr ?? ''}`;
+  const vpos = /VPOS: ([^\r\n]+)/.exec(out)?.[1]?.trim();
+  if (vpos) return `Windows did not print it. ${vpos}. ${SPOOLER_HINT}`;
+  // Anything else: the first stderr line, never execFile's "Command failed: <whole command>".
+  const line = String(err.stderr ?? '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find((l) => l && !l.startsWith('#< CLIXML'));
+  return `PowerShell could not send the job to Windows (${(line ?? `exit code ${err.code ?? '?'}`).slice(0, 200)}).`;
+}
+
 /** -EncodedCommand: base64 of UTF-16LE. Avoids quoting the script through the Windows command line. */
 const encodePowerShell = (script: string) => Buffer.from(script, 'utf16le').toString('base64');
 
-async function sendSpooler(name: string, bytes: Buffer): Promise<void> {
+export async function sendSpooler(name: string, bytes: Buffer): Promise<void> {
   const known =
     (await getPrinters()).some((p) => p.name === name) ||
     (await getPrinters(true)).some((p) => p.name === name);
@@ -364,10 +456,8 @@ async function sendSpooler(name: string, bytes: Buffer): Promise<void> {
     const warn = /VPOS-WARN: ([^\r\n]+)/.exec(stdout)?.[1];
     if (warn) console.warn(`[imagePrint] ${name}: ${warn}`);
   } catch (err) {
-    const e = err as { stderr?: string; message?: string };
-    const detail =
-      (e.stderr || e.message || String(err)).split(/\r?\n/).find((l) => l.trim()) ??
-      'unknown error';
-    throw new Error(`the Windows spooler refused the job (${detail.trim().slice(0, 200)}).`);
+    const msg = describeSpoolerFailure(err as Parameters<typeof describeSpoolerFailure>[0]);
+    console.warn(`[imagePrint] ${name}: ${msg}`);
+    throw new Error(msg);
   }
 }
