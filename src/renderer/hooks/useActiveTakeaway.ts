@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ActiveTakeawayOrder } from '@shared/types';
-
-// How often the Dashboard re-reads the open takeaway orders (also while the
-// Tables tab is shown, so the count on the Takeaway tab stays current).
-const REFRESH_MS = 15_000;
+import { useLiveChange } from '../live/useLiveChange';
 
 /**
  * Open takeaway / pickup / delivery orders for the Dashboard's Takeaway tab
@@ -17,9 +14,14 @@ export function useActiveTakeaway(enabled: boolean) {
   const [error, setError] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const inFlight = useRef(false);
+  const again = useRef(false);
 
   const reload = useCallback(async () => {
-    if (!enabled || inFlight.current) return;
+    if (!enabled) return;
+    if (inFlight.current) {
+      again.current = true; // a change came in while reading: read once more
+      return;
+    }
     inFlight.current = true;
     try {
       const result = await window.api.listActiveTakeaway();
@@ -33,17 +35,22 @@ export function useActiveTakeaway(enabled: boolean) {
     } finally {
       inFlight.current = false;
       setLoading(false);
+      if (again.current) {
+        again.current = false;
+        setTimeout(() => void reloadRef.current(), 0);
+      }
     }
   }, [enabled]);
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
 
+  // Read on open, then whenever this outlet's orders change (live updates,
+  // docs/LIVE_UPDATES.md; also while the Tables tab is shown, so the count on
+  // the Takeaway tab stays current).
   useEffect(() => {
-    if (!enabled) return;
-    void reload();
-    const timer = setInterval(() => {
-      if (!document.hidden) void reload();
-    }, REFRESH_MS);
-    return () => clearInterval(timer);
+    if (enabled) void reload();
   }, [enabled, reload]);
+  useLiveChange(['orders'], () => void reload(), enabled);
 
   return { orders, truncated, loading, error, updatedAt, reload };
 }
