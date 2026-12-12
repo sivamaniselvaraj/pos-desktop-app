@@ -1,0 +1,112 @@
+/* Loading animation (components/LoadingCloche.tsx, docs/LOADING_ANIMATION.md). */
+.large,
+.small {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--gray);
+}
+
+.large {
+  height: 100vh;
+  gap: 14px;
+  font-size: 14px;
+}
+
+.small {
+  padding: 48px 24px;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.large .cloche {
+  width: 120px;
+  height: 100px;
+}
+
+.small .cloche {
+  width: 72px;
+  height: 60px;
+}
+
+.plate {
+  fill: var(--brand-dark);
+}
+
+.dish {
+  fill: var(--brand-soft);
+}
+
+.dome {
+  fill: var(--brand);
+}
+
+.knob {
+  fill: var(--brand-dark);
+}
+
+.lid {
+  transform-box: view-box;
+  transform-origin: 30px 70px;
+  animation: lift 2s ease-in-out infinite;
+}
+
+.steam path {
+  stroke: var(--brand);
+  opacity: 0;
+  animation: rise 2s ease-out infinite;
+}
+
+.steam path:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.steam path:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+.label {
+  letter-spacing: 0.2px;
+}
+
+@keyframes lift {
+  0%,
+  15% {
+    transform: rotate(0);
+  }
+  40%,
+  65% {
+    transform: rotate(-24deg);
+  }
+  85%,
+  100% {
+    transform: rotate(0);
+  }
+}
+
+@keyframes rise {
+  0%,
+  25% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  45% {
+    opacity: 0.9;
+  }
+  75%,
+  100% {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+}
+
+/* Windows "Show animations" off: slow, gentle steam only, lid stays closed. */
+@media (prefers-reduced-motion: reduce) {
+  .lid {
+    animation: none;
+  }
+  .steam path {
+    animation-duration: 4s;
+  }
+}

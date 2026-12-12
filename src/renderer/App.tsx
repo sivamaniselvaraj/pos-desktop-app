@@ -17,10 +17,12 @@ import { useStatus } from './hooks/useStatus';
 import { useUpdateStatus } from './updates/useUpdateStatus';
 import { useOfflineStatus } from './offline/useOfflineStatus';
 import { OfflineBanner } from './offline/OfflineBanner';
+import { SignInBanner } from './auth/SignInBanner';
 import { UpdateBanner, UpdateRequired } from './updates/UpdateBanner';
 import { KotAlertBanner } from './alerts/KotAlertBanner';
 import { useAuth } from './auth/AuthContext';
 import { markPageOpen } from './lib/timing';
+import { LoadingCloche } from './components/LoadingCloche';
 import styles from './styles/App.module.css';
 import { DINE_IN_ORDER_TYPE, OrderType, PICK_UP_ORDER_TYPE } from '../shared/types';
 
@@ -41,7 +43,7 @@ const OrderSyncPage = lazy(() =>
   import('./sync/OrderSync').then((m) => ({ default: m.OrderSyncPage })),
 );
 
-const pageLoading = <div style={{ padding: 24, color: 'var(--gray)' }}>Loading…</div>;
+const pageLoading = <LoadingCloche size="small" label="Loading…" />;
 
 export default function App() {
   const { user, loading, access, signOut } = useAuth();
@@ -77,7 +79,7 @@ export default function App() {
 
   // While restoring a persisted session.
   if (loading) {
-    return <div className={styles.splash}>Loading…</div>;
+    return <LoadingCloche />;
   }
 
   // Gate the operator console behind authentication + authorization.
@@ -101,7 +103,7 @@ export default function App() {
 
   // Permissions are still loading.
   if (!access) {
-    return <div className={styles.splash}>Loading…</div>;
+    return <LoadingCloche />;
   }
 
   // Accounts with no menu entries (e.g. the approval-only editor role) have
@@ -163,6 +165,7 @@ export default function App() {
           onOpenOrderSync={allowed.has('order-sync') ? () => go('order-sync') : undefined}
         />
         <OfflineBanner status={offline} />
+        <SignInBanner status={offline} />
         <KotAlertBanner onOpenUnprinted={allowed.has('unprinted-kots') ? () => go('unprinted-kots') : undefined} />
         <UpdateBanner status={update} />
         <div className={styles.body}>
