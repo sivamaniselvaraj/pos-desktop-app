@@ -11,9 +11,8 @@ import type {
   OrderListRow,
   OrderListStatus,
   OrderDetailItem,
-  EditorApproval,
-  OrderDiscountMode,
   OrderDiscountInfo,
+  EditorApproval,
 } from '@shared/types';
 import { DINE_IN_ORDER_TYPE, PICK_UP_ORDER_TYPE } from '../../shared/types';
 import shared from '../styles/shared.module.css';
@@ -22,7 +21,7 @@ import { formatMoney as formatCurrency, displayInvoiceNumber } from '../lib/form
 import { useLiveChange } from '../live/useLiveChange';
 import { PENDING_ORDER_PREFIX } from '@shared/orderQueueTypes';
 import { SyncStatusIcon } from '../components/SyncStatusIcon';
-
+import { useOrderItemActions } from '../hooks/useOrderItemActions';
 
 const PAGE_SIZE = 25;
 // How often the list refreshes itself, so the Kitchen pills stay current.
@@ -400,16 +399,7 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
     }
   }
 
-  async function handleEditItem(
-    orderItemId: string,
-    quantity: number,
-    reason: string,
-    approval: EditorApproval,
-  ): Promise<void> {
-    await window.api.editOrderItem({ orderItemId, quantity, reason, approval });
-    flash('success', 'Item updated');
-    await refreshAfterWrite();
-  }
+  const { handleEditItem, handleDeleteItem, handleDiscount } = useOrderItemActions(flash, refreshAfterWrite);
 
   async function openDiscountRow(row: OrderListRow) {
     try {
@@ -428,27 +418,6 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
     } finally {
       setBusyOrderId(null);
     }
-  }
-
-  async function handleDiscount(
-    orderIds: string[],
-    mode: OrderDiscountMode,
-    value: number | undefined,
-    reason: string,
-  ): Promise<void> {
-    await window.api.setOrderDiscount({ orderIds, mode, value, reason });
-    flash('success', mode === 'none' ? 'Discount removed' : mode === 'complimentary' ? 'Marked complimentary' : 'Discount applied');
-    await refreshAfterWrite();
-  }
-
-  async function handleDeleteItem(
-    item: OrderDetailItem,
-    reason: string,
-    approval: EditorApproval,
-  ): Promise<void> {
-    await window.api.deleteOrderItem(item.orderItemId, reason, approval);
-    flash('success', 'Item removed');
-    await refreshAfterWrite();
   }
 
   const detailOrder = useMemo(
@@ -695,8 +664,12 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
                       <td>{r.discountAmount > 0 ? `− ${formatCurrency(r.discountAmount)}` : '—'}</td>
                       <td>{formatCurrency(r.totalAmount)}</td>
                       <td>
+                        <span className={styles.statusCell}>
                         <span className={`${styles.statusBadge} ${statusClass(r.status)}`}>
                           {statusLabel(r.status)}
+                          </span>
+                          {/* Queued rounds of this bill (2026-12-10): one icon for them. */}
+                          {r.pendingOrders?.length ? <SyncStatusIcon marks={r.pendingOrders} /> : null}
                         </span>
                       </td>
                       <td>
@@ -813,10 +786,13 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
           title={
             detailIsDineIn
               ? `Table ${detailOrder?.tableNumber ?? '—'}`
-              : `Order# ${detailOrder?.orderNumber}`
+              : detailOrder?.pendingSync
+                ? `Order ${detailOrder.pendingSync.ref}`
+                : `Order ${detailOrderId.slice(0, 8)}`
           }
           headerAmount={detailOrder?.totalAmount}
           orders={detailOrders}
+          notice={detailNotice}
           discounts={detailDiscounts}
           meta={
             detailOrder

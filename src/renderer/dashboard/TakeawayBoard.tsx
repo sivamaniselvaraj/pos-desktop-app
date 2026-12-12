@@ -8,12 +8,11 @@ import {
   type ActiveTakeawayOrder,
   type OrderDetailItem,
   type OrderDiscountInfo,
-  type OrderDiscountMode,
-  type EditorApproval,
   PICK_UP_ORDER_TYPE,
   DELIVERY_ORDER_TYPE,
 } from '@shared/types';
 import styles from './styles/TakeawayBoard.module.css';
+import { useOrderItemActions } from '../hooks/useOrderItemActions';
 
 function timeOf(createdAt: string): string {
   const d = new Date(createdAt);
@@ -172,23 +171,7 @@ export function TakeawayBoard({
     }
   }
 
-  async function handleEditItem(orderItemId: string, quantity: number, reason: string, approval: EditorApproval) {
-    await window.api.editOrderItem({ orderItemId, quantity, reason, approval });
-    onMessage('success', 'Item updated');
-    await refreshAfterWrite();
-  }
-
-  async function handleDeleteItem(item: OrderDetailItem, reason: string, approval: EditorApproval) {
-    await window.api.deleteOrderItem(item.orderItemId, reason, approval);
-    onMessage('success', 'Item removed');
-    await refreshAfterWrite();
-  }
-
-  async function handleDiscount(orderIds: string[], mode: OrderDiscountMode, value: number | undefined, reason: string) {
-    await window.api.setOrderDiscount({ orderIds, mode, value, reason });
-    onMessage('success', mode === 'none' ? 'Discount removed' : mode === 'complimentary' ? 'Marked complimentary' : 'Discount applied');
-    await refreshAfterWrite();
-  }
+  const { handleEditItem, handleDeleteItem, handleDiscount } = useOrderItemActions(onMessage, refreshAfterWrite);
 
   const viewing = useMemo(() => orders.find((o) => o.orderId === viewId), [orders, viewId]);
   const canEdit = can('orders.edit');

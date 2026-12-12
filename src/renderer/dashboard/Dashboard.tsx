@@ -11,8 +11,6 @@ import {
   type TableCard,
   type OrderDetailItem,
   type PaymentMethod,
-  type EditorApproval,
-  type OrderDiscountMode,
   type OrderDiscountInfo,
   type SaveManagedTablePayload,
   PICK_UP_ORDER_TYPE,
@@ -26,6 +24,7 @@ import { TableCardView } from './TableCardView';
 import { cardKey, reuseUnchangedCards } from './tableCards';
 import type { LiveChange } from '@shared/liveTypes';
 import { PENDING_ORDER_PREFIX } from '@shared/orderQueueTypes';
+import { useOrderItemActions } from '../hooks/useOrderItemActions';
 
 const PAYMENT_METHODS: { value: PaymentMethod; label: string }[] = [
   { value: 'card', label: 'Card' },
@@ -357,37 +356,7 @@ export function Dashboard({
     }
   }
 
-  async function handleEditItem(
-    orderItemId: string,
-    quantity: number,
-    reason: string,
-    approval: EditorApproval,
-  ): Promise<void> {
-    await window.api.editOrderItem({ orderItemId, quantity, reason, approval });
-    flash('success', 'Item updated');
-    await refreshAfterWrite();
-  }
-
-  async function handleDiscount(
-    orderIds: string[],
-    mode: OrderDiscountMode,
-    value: number | undefined,
-    reason: string,
-  ): Promise<void> {
-    await window.api.setOrderDiscount({ orderIds, mode, value, reason });
-    flash('success', mode === 'none' ? 'Discount removed' : mode === 'complimentary' ? 'Marked complimentary' : 'Discount applied');
-    await refreshAfterWrite();
-  }
-
-  async function handleDeleteItem(
-    item: OrderDetailItem,
-    reason: string,
-    approval: EditorApproval,
-  ): Promise<void> {
-    await window.api.deleteOrderItem(item.orderItemId, reason, approval);
-    flash('success', 'Item removed');
-    await refreshAfterWrite();
-  }
+  const { handleEditItem, handleDeleteItem, handleDiscount } = useOrderItemActions(flash, refreshAfterWrite);
 
   // Stable identities for the memoized tiles (TableCardView): they always run
   // the latest handler, but never change, so a parent render skips unchanged tiles.
