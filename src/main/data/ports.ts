@@ -59,8 +59,14 @@ import type {
   ReleasePolicy,
   MenuCategoryAdmin,
   UnprintedKot,
+  OrderDiscountInfo,
+  DiscountSettings,
+  DiscountPreset,
+  DiscountOptions,
+  OrderKotSetup,
 } from '../../shared/types';
 import type { LiveChangeScope } from '../../shared/liveTypes';
+import type { EditorApprovalRecord, OfflineApproval } from '../../shared/offlineEditTypes';
 import type {
   ReportBucket,
   SalesReportRow,
@@ -200,6 +206,7 @@ export interface OrderCustomerRef {
 
 export interface OrderAdminRepository {
   listOrders(outletId: string, filter: OrderListFilter): Promise<OrderListPage>;
+  listKotSetup(): Promise<OrderKotSetup>;
   listInvoiceOrders(invoiceNumber: string): Promise<InvoiceOrderRef[]>;
   /** Order number and customer of each order (Dashboard Takeaway tab). Unknown or foreign ids are left out. */
   listOrderCustomers(orderIds: string[]): Promise<OrderCustomerRef[]>;
@@ -212,30 +219,57 @@ export interface OrderAdminRepository {
   getOrderActivityLog(orderId: string): Promise<ActivityLogRecord[]>;
   /** True when the item exists and its order is still open. */
   isItemEditable(orderItemId: string): Promise<boolean>;
+  /**
+   * The editor's approval is their PIN, or (an action made offline and sent later, docs/OFFLINE_EDITS.md) the editor and
+   * PIN hash this computer matched; `enteredAt` is when it was made (kept as the edit time, logged as entered offline).
+   */
   editItem(args: {
     outletId: string;
     orderItemId: string;
     quantity: number;
     reason: string;
-    approval?: EditorApproval;
+    approval?: EditorApproval | OfflineApproval;
+    enteredAt?: string;
   }): Promise<void>;
-  deleteItem(args: { outletId: string; orderItemId: string; reason: string; approval: EditorApproval }): Promise<void>;
-  cancelOrder(args: { outletId: string; orderId: string; reason: string; approval: EditorApproval }): Promise<void>;
+  deleteItem(args: {
+    outletId: string;
+    orderItemId: string;
+    reason: string;
+    approval: EditorApproval | OfflineApproval;
+    enteredAt?: string;
+  }): Promise<void>;
+  cancelOrder(args: {
+    outletId: string;
+    orderId: string;
+    reason: string;
+    approval: EditorApproval | OfflineApproval;
+    enteredAt?: string;
+  }): Promise<void>;
   cancelInvoice(args: {
     outletId: string;
     invoiceNumber: string;
     reason: string;
-    approval: EditorApproval;
+    approval: EditorApproval | OfflineApproval;
+    enteredAt?: string;
   }): Promise<void>;
+  /** The outlet's editors with their PIN hash (list_editor_approvals), kept in the local copy to check approvals offline. */
+  listEditorApprovals(): Promise<EditorApprovalRecord[]>;
   completeOrder(orderId: string): Promise<void>;
   /** complete_invoice: completes every open round of the invoice (dine-in or takeaway). */
   completeInvoice(invoiceNumber: string): Promise<number>;
   /** set_order_discount: percent / amount / complimentary / none on one or more orders. */
-  getOrderDiscounts(orderIds: string[]): Promise<import('../../shared/types').OrderDiscountInfo[]>;
-  getDiscountSettings(): Promise<import('../../shared/types').DiscountSettings>;
-  saveDiscountPresets(presets: import('../../shared/types').DiscountPreset[]): Promise<void>;
-  getDiscountOptions(): Promise<import('../../shared/types').DiscountOptions>;
-  setOrderDiscount(args: { orderIds: string[]; mode: string; value: number | null; reason: string | null }): Promise<void>;
+  getOrderDiscounts(orderIds: string[]): Promise<OrderDiscountInfo[]>;
+  getDiscountSettings(): Promise<DiscountSettings>;
+  saveDiscountPresets(presets: DiscountPreset[]): Promise<void>;
+  getDiscountOptions(): Promise<DiscountOptions>;
+  setOrderDiscount(args: {
+    orderIds: string[];
+    mode: string;
+    value: number | null;
+    reason: string | null;
+    /** When it was given, for a discount made offline and sent later. */
+    enteredAt?: string;
+  }): Promise<void>;
 }
 
 // ---------------------------------------------------------------------------

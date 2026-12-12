@@ -1,6 +1,7 @@
 import { getAuthedClient } from './sessionClient';
 import type { ActivityLogRecord, InvoiceItemRecord, InvoiceOrderRef, OrderAdminRepository } from '../ports';
 import type { EditorApproval, OrderListRow } from '../../../shared/types';
+import { OfflineApproval } from '../../../shared/offlineEditTypes';
 
 function mapListRow(row: Record<string, unknown>): OrderListRow {
   return {
@@ -37,12 +38,20 @@ function unwrapApprovalResult(data: unknown): void {
 }
 
 /** The editor's approval PIN (docs/APPROVAL_PIN.md); checked by the database in the same transaction. */
-function approvalParams(approval: EditorApproval | undefined) {
-  return { p_editor_pin: (approval?.pin ?? '').trim() };
+function approvalParams(approval: EditorApproval | OfflineApproval | undefined, enteredAt?: string) {
+  const at = enteredAt ? { p_entered_at: enteredAt } : {};
+  // An approval given offline (docs/OFFLINE_EDITS.md): the editor and the PIN hash this computer matched, not a PIN.
+  if (approval && 'editorId' in approval) {
+    return { p_approved_by: approval.editorId, p_approval_hash: approval.pinHash, ...at };
+  }
+  return { p_editor_pin: ((approval as EditorApproval | undefined)?.pin ?? '').trim(), ...at };
 }
 
 /** A database without db/migrations/approval_pin.sql has no p_editor_pin. */
 function approvalError(message: string): Error {
+  if (/p_approved_by|p_approval_hash|p_entered_at/i.test(message)) {
+    return new Error('The database does not have the offline edits update yet. Ask your admin to run db/migrations/offline_edits.sql.');
+  }
   if (/p_editor_pin|could not find the function|function .* does not exist/i.test(message)) {
     return new Error('Approval PIN is not set up in the database yet. Ask your admin to run the approval PIN update.');
   }
@@ -50,6 +59,25 @@ function approvalError(message: string): Error {
 }
 
 export const orderAdmin: OrderAdminRepository = {
+  async listKotSetup() {
+    const { data, error } = await getAuthedClient().rpc('get_order_kot_setup');
+    if (error) throw new Error(error.message);
+    const d = (data ?? {}) as { steps?: Record<string, unknown>[]; levels?: Record<string, unknown>[] };
+    return {
+      steps: (d.steps ?? []).map((s) => ({
+        code: String(s.code ?? ''),
+        name: String(s.name ?? ''),
+        color: String(s.color ?? ''),
+        sortOrder: Number(s.sort_order ?? 0),
+        isFinal: s.is_final === true,
+      })),
+      levels: (d.levels ?? []).map((l) => ({
+        name: String(l.name ?? ''),
+        fromMinutes: Number(l.from_minutes ?? 0),
+        color: String(l.color ?? ''),
+      })),
+    };
+  },
   async listOrders(outletId, filter) {
     const { data, error } = await getAuthedClient().rpc('list_orders', {
       p_outlet_id: outletId,
@@ -179,7 +207,7 @@ export const orderAdmin: OrderAdminRepository = {
       p_order_item_id: a.orderItemId,
       p_quantity: a.quantity,
       p_reason: a.reason,
-      ...approvalParams(a.approval),
+      ...approvalParams(a.approval, a.enteredAt),
     });
     if (error) throw approvalError(error.message);
     unwrapApprovalResult(data);
@@ -190,7 +218,7 @@ export const orderAdmin: OrderAdminRepository = {
       p_outlet_id: a.outletId,
       p_order_item_id: a.orderItemId,
       p_reason: a.reason,
-      ...approvalParams(a.approval),
+      ...approvalParams(a.approval, a.enteredAt),
     });
     if (error) throw approvalError(error.message);
     unwrapApprovalResult(data);
@@ -201,7 +229,7 @@ export const orderAdmin: OrderAdminRepository = {
       p_outlet_id: a.outletId,
       p_order_id: a.orderId,
       p_reason: a.reason,
-      ...approvalParams(a.approval),
+      ...approvalParams(a.approval, a.enteredAt),
     });
     if (error) throw approvalError(error.message);
     unwrapApprovalResult(data);
@@ -212,7 +240,7 @@ export const orderAdmin: OrderAdminRepository = {
       p_outlet_id: a.outletId,
       p_invoice_number: a.invoiceNumber,
       p_reason: a.reason,
-      ...approvalParams(a.approval),
+      ...approvalParams(a.approval, a.enteredAt),
     });
     if (error) throw approvalError(error.message);
     unwrapApprovalResult(data);
@@ -269,8 +297,24 @@ export const orderAdmin: OrderAdminRepository = {
       p_mode: a.mode,
       p_value: a.value,
       p_reason: a.reason,
+      ...(a.enteredAt ? { p_entered_at: a.enteredAt } : {}),
     });
     if (error) throw new Error(error.message);
+  },
+
+  async listEditorApprovals() {
+    const { data, error } = await getAuthedClient().rpc('list_editor_approvals');
+    if (error) {
+      // A database without db/migrations/offline_edits.sql: no approvals can be checked offline yet.
+      if (/could not find the function|does not exist/i.test(error.message)) return [];
+      throw new Error(error.message);
+    }
+    return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+      userId: String(r.user_id),
+      name: String(r.editor_name ?? 'Editor'),
+      pinHash: String(r.pin_hash ?? ''),
+      setAt: r.set_at ? String(r.set_at) : null,
+    }));
   },
 
   async completeInvoice(invoiceNumber) {

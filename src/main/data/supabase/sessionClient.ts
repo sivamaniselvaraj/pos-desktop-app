@@ -73,7 +73,7 @@ let client: SupabaseClient | null = null;
  */
 export function getAuthedClient(): SupabaseClient {
   if (!isConfigured()) {
-    throw new Error('Supabase is not configured. Set SUPABASE_URL and SUPABASE_ANON_KEY.');
+    throw new Error('Database is not configured. Enter the database URL and auth token on the setup screen.');
   }
   if (!client) {
     client = createClient(supabaseSettings.url, supabaseSettings.anonKey, {
@@ -87,6 +87,22 @@ export function getAuthedClient(): SupabaseClient {
     });
   }
   return client;
+}
+
+/**
+ * Drops the saved session on this computer without asking the server (used
+ * when signing out fails because the server cannot be reached: the client
+ * library then keeps the session, and it would come back when the
+ * connection does). The client is made again on next use.
+ */
+export function forgetLocalSession(): void {
+  try {
+    void client?.auth.stopAutoRefresh();
+  } catch {
+    /* ignore */
+  }
+  client = null;
+  new EncryptedSessionStorage().removeItem('');
 }
 
 let anon: SupabaseClient | null = null;

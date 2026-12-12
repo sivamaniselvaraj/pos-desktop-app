@@ -32,8 +32,14 @@ import {
   pendingItemRefs,
   pendingRequestId,
   resolvePendingItems,
+  type CancelInvoiceAction,
+  type CancelOrderAction,
+  type DeleteItemAction,
+  type DiscountAction,
+  type EditItemAction,
   type OrderAction,
   type PaymentAction,
+  type PendingItemRef,
 } from './orderActionsCore';
 import { OFFLINE_PREFIX } from './offlineNumbersCore';
 
@@ -64,6 +70,10 @@ export function queuedActions(): OrderAction[] {
         ? { ...a, orderIds, invoiceNumber }
         : { ...a, orderId: realId(a.orderId), orderIds, invoiceNumber };
     }
+    if (a.op === 'cancelInvoice' || a.op === 'discount') {
+      // Edits (docs/OFFLINE_EDITS.md): the orders may have been placed meanwhile.
+      return { ...a, orderIds: a.orderIds.map(realId) };
+    }
     const real = realId(a.orderId);
     return real !== a.orderId ? { ...a, orderId: real } : a;
   });
@@ -84,9 +94,20 @@ export function noteBoardForActions(board: KotBoard): void {
   }
 }
 
+// The bill and kind of each order the screens listed, for edits made offline (offlineEdits.ts).
+const rowInvoice = new Map<string, string>();
+const rowType = new Map<string, string>();
+
+/** The invoice and order type of an order a screen listed (an Orders list row or Takeaway card), when known. */
+export function rowInfoOf(orderId: string): { invoiceNumber?: string; orderType?: string } {
+  return { invoiceNumber: rowInvoice.get(orderId), orderType: rowType.get(orderId) };
+}
+
 /** Remembers row titles for labels (Orders list, Takeaway tab). */
 export function noteRowsForActions(rows: { orderId: string; orderType: string; tableNumber?: string; invoiceNumber?: string; pendingSync?: { ref: string } }[]): void {
   for (const r of rows) {
+    if (r.invoiceNumber) rowInvoice.set(r.orderId, r.invoiceNumber);
+    rowType.set(r.orderId, r.orderType);
     titles.set(r.orderId, r.pendingSync ? r.pendingSync.ref : r.tableNumber ? `Table ${r.tableNumber}` : r.invoiceNumber ? `invoice ${r.invoiceNumber}` : 'order');
   }
 }
@@ -100,7 +121,7 @@ export function titleOf(orderId: string): string {
 
 /** Offline, the order not in the database yet, or something waiting ahead of it: the action is queued. */
 export function mustQueue(orderId: string | null): boolean {
-  return (orderId !== null && pendingRequestId(orderId) !== null) || offline.monitor.isOffline() || queueHasWork();
+  return (orderId !== null && pendingRequestId(orderId) !== null) || offline.workingOffline() || queueHasWork();
 }
 
 export function queueAction(action: OrderAction, label: string): void {
@@ -207,8 +228,69 @@ async function sendAction(job: QueueJob<unknown>): Promise<QueueRunResult> {
     case 'payment':
       await sendPayment(a);
       break;
+    case 'editItem':
+    case 'deleteItem':
+    case 'cancelOrder':
+    case 'cancelInvoice':
+    case 'discount':
+      await sendEdit(a);
+      break;
   }
   return { value: null, event: {} };
+}
+
+/** The real order item for a line of an order that was queued: the line of the placed order, by dish and place. */
+async function realItemId(orderItemId: string, ref: PendingItemRef | undefined, orderId: string): Promise<string> {
+  if (!pendingRequestId(orderItemId) || !ref) return orderItemId;
+  // Removed lines too: an earlier removal in this queue keeps its line, so the others are still found by place.
+  const placed = await db.orderAdmin.listItemsForOrders([orderId]);
+  const [id] = resolvePendingItems([orderItemId], [ref], placed);
+  if (!id) throw new FinalOrderError('The dish was not found on the placed order, so this was not done.');
+  return id;
+}
+
+/**
+ * An edit, remove, cancel or discount made here (docs/OFFLINE_EDITS.md), sent with the editor and PIN hash this
+ * computer matched and the time it was made; the database checks both again. An order the database no longer
+ * has open (cancelled, completed or paid elsewhere meanwhile: the database's side wins) refuses it, and it
+ * shows as Not done with the reason.
+ */
+async function sendEdit(a: EditItemAction | DeleteItemAction | CancelOrderAction | CancelInvoiceAction | DiscountAction): Promise<void> {
+  const outletId = config.outletId;
+  switch (a.op) {
+    case 'editItem': {
+      const orderId = realOrderId(a.orderId);
+      const orderItemId = await realItemId(a.orderItemId, a.pendingItem, orderId);
+      await db.orderAdmin.editItem({ outletId, orderItemId, quantity: a.quantity, reason: a.reason, approval: a.approval, enteredAt: a.at });
+      break;
+    }
+    case 'deleteItem': {
+      const orderId = realOrderId(a.orderId);
+      const orderItemId = await realItemId(a.orderItemId, a.pendingItem, orderId);
+      await db.orderAdmin.deleteItem({ outletId, orderItemId, reason: a.reason, approval: a.approval, enteredAt: a.at });
+      break;
+    }
+    case 'cancelOrder':
+      await db.orderAdmin.cancelOrder({ outletId, orderId: realOrderId(a.orderId), reason: a.reason, approval: a.approval, enteredAt: a.at });
+      break;
+    case 'cancelInvoice':
+      if (a.invoiceNumber && !a.invoiceNumber.startsWith(OFFLINE_PREFIX)) {
+        await db.orderAdmin.cancelInvoice({ outletId, invoiceNumber: a.invoiceNumber, reason: a.reason, approval: a.approval, enteredAt: a.at });
+        break;
+      }
+      // A bill of queued orders only ("off-..." numbers): the database has no such invoice, so each of its orders is cancelled.
+      for (const id of a.orderIds) {
+        try {
+          await db.orderAdmin.cancelOrder({ outletId, orderId: realOrderId(id), reason: a.reason, approval: a.approval, enteredAt: a.at });
+        } catch (err) {
+          if (!/already cancelled/i.test(err instanceof Error ? err.message : String(err))) throw err;
+        }
+      }
+      break;
+    case 'discount':
+      await db.orderAdmin.setOrderDiscount({ orderIds: a.orderIds.map(realOrderId), mode: a.mode, value: a.value, reason: a.reason, enteredAt: a.at });
+      break;
+  }
 }
 
 /**

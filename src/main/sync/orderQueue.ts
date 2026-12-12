@@ -16,7 +16,7 @@ import { app, type BrowserWindow } from 'electron';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { db, offline, announceLocalChange } from '../data';
-import { estimateTotals } from '../orderPricing';
+import { estimateDiscounted, estimateTotals } from '../orderPricing';
 import type { PendingOrder } from './pendingOrdersCore';
 import { getCachedMenuItems } from '../menuCache';
 import { allocateOfflineRefs } from './offlineNumbers';
@@ -27,7 +27,8 @@ import { IpcChannels } from '../../shared/ipc';
 import type { OrderQueueEvent, OrderQueueStatus, OrderSyncEntry, OrderSyncLog, OrderSyncNowResult } from '../../shared/orderQueueTypes';
 import { refreshLocalCopy } from '../offline/offlineManager';
 import { addSyncEntry, parseSyncLog, syncLogView } from './orderSyncLogCore';
-import { closedInvoices, isMoneyAction, type OrderAction } from './orderActionsCore';
+import { closedInvoices, isEditAction, keepsTrying, type OrderAction } from './orderActionsCore';
+import { applyEditsToPending, liveOnly, withLineMarks } from './offlineEditsCore';
 import {
   classifyOrderError,
   OrderQueue,
@@ -196,9 +197,9 @@ function getQueue(): OrderQueue<unknown, QueueRunResult> {
       classify: (err) =>
         err && typeof err === 'object' && (err as { final?: boolean }).final === true ? 'fail' : classifyOrderError(err),
       // Offline: nothing is sent and no try counted; the reconnect (startOrderQueue) sends at once.
-      isOnline: () => !offline.monitor.isOffline(),
+      isOnline: () => !offline.workingOffline(),
       // A bill printed or a payment taken here never stops trying by itself (docs/OFFLINE_BILLS.md).
-      keepTrying: (job) => job.kind === 'action' && isMoneyAction(job.payload),
+      keepTrying: (job) => job.kind === 'action' && keepsTrying(job.payload),
       onChange: (status) => {
         send(IpcChannels.ORDER_QUEUE_STATUS, status);
         announceIfQueuedOrdersChanged(status);
@@ -249,7 +250,7 @@ function announceIfQueuedOrdersChanged(status: OrderQueueStatus): void {
  * they reach the database: names from the menu cache, totals from the
  * request (New order) or estimated (phones). Oldest first.
  */
-export async function listPendingOrders(): Promise<PendingOrder[]> {
+export async function listPendingOrders(opts: { includeCancelled?: boolean } = {}): Promise<PendingOrder[]> {
   if (!queue || queue.size === 0) return [];
   const q = queue;
   const views = new Map(q.status().jobs.map((v) => [v.id, v]));
@@ -272,7 +273,7 @@ export async function listPendingOrders(): Promise<PendingOrder[]> {
     }
     out.push({
       requestId: job.id,
-      kind: job.kind,
+      kind: job.kind === 'phone' ? 'phone' : 'pos',
       createdAt: job.createdAt,
       state: v.state,
       waitingForConnection: v.waitingForConnection,
@@ -291,10 +292,25 @@ export async function listPendingOrders(): Promise<PendingOrder[]> {
       containerCharge: totals.containerCharge,
       discountAmount: totals.discountAmount,
       total: totals.total,
+      kotPrinted: v.kotPrinted,
     });
   }
-  return out;
+  // Edits, removes, discounts and cancels made on these orders while they wait (docs/OFFLINE_EDITS.md).
+  const edits = queuedPayloads<OrderAction>('action');
+  if (!edits.some(isEditAction)) return out;
+  const marked = out.map(withLineMarks);
+  try {
+    rates ??= await db.orderEntry.getTaxRates();
+  } catch {
+    // no rates saved: an edited order's totals cannot be worked out, they show as they were
+  }
+  const known = rates;
+  const edited = applyEditsToPending(marked, edits, (items, orderType, discount, was) =>
+    known ? estimateDiscounted(items, orderType === 'pickup', known, discount) : was,
+  );
+  return opts.includeCancelled ? edited : liveOnly(edited);
 }
+
 /** Order ids of requests placed in this run (the sync history keeps them for 2 days too). */
 const placedIds = new Map<string, string>();
 
@@ -348,6 +364,11 @@ export function startOrderQueue(windowGetter: () => BrowserWindow | null): void 
   offMonitor = offline.monitor.onChange((snap) => {
     if (snap.state === 'online') q.kick();
   });
+}
+
+/** Sends what waits now, e.g. once a user who signed in offline is confirmed online (docs/OFFLINE_SIGN_IN.md). */
+export function kickOrderQueue(): void {
+  queue?.kick();
 }
 
 export function stopOrderQueue(): void {
@@ -407,7 +428,7 @@ const OFFLINE_WAIT_MS = 1500;
  * starts while the order waits.
  */
 export async function submitOrder<P>(input: QueueInput<P>, ms: number) {
-  const wait = offline.monitor.isOffline() ? Math.min(ms, OFFLINE_WAIT_MS) : ms;
+  const wait = offline.workingOffline() ? Math.min(ms, OFFLINE_WAIT_MS) : ms;
   const q = getQueue();
   let r = await q.submitAndWait(input as QueueInput<unknown>, wait);
   if (!r.done) {

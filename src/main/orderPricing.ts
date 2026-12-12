@@ -1,5 +1,5 @@
 import { getCachedMenuItems } from './menuCache';
-import { computeTotals, type PricedLine } from '../shared/orderTotals';
+import { applyDiscount, computeTotals, type NewOrderDiscount, type PricedLine } from '../shared/orderTotals';
 import type { TaxRates } from '../shared/types';
 
 /**
@@ -50,4 +50,42 @@ export function estimateTotals(
   }
   const t = computeTotals(lines, isPickup);
   return { subtotal: t.subtotal, tax: t.tax, containerCharge: t.containerCharge, total: t.total };
+}
+
+/**
+ * Estimated totals of a cart with a discount, for a queued order that was edited offline
+ * (docs/OFFLINE_EDITS.md); the database works out the final ones when it sends the edit.
+ */
+export function estimateDiscounted(
+  items: { menuItemId: string; quantity: number }[],
+  isPickup: boolean,
+  rates: TaxRates,
+  discount: NewOrderDiscount | null,
+): { subtotal: number; tax: number; containerCharge: number; discountAmount: number; total: number } {
+  const menu = menuById();
+  const lines: PricedLine[] = [];
+  for (const i of items) {
+    const m = menu.get(String(i.menuItemId));
+    const qty = Math.floor(Number(i.quantity));
+    if (m && Number.isFinite(qty) && qty > 0) lines.push(pricedLine(m, qty, rates));
+  }
+  const t = applyDiscount(computeTotals(lines, isPickup), discount);
+  return { subtotal: t.subtotal, tax: t.tax, containerCharge: t.containerCharge, discountAmount: t.discount, total: t.total };
+}
+
+/**
+ * One line of an order already in the database, priced at the line's own unit price (the menu may have
+ * changed since) with this computer's tax and packaging for the dish; a dish no longer on the menu gets
+ * the default tax rate and no packaging.
+ */
+export function pricedLineAt(menuItemId: string, unitPrice: number, quantity: number, rates: TaxRates): PricedLine {
+  const m = menuById().get(String(menuItemId));
+  if (m) return { ...pricedLine(m, quantity, rates), unitPrice };
+  return {
+    unitPrice,
+    quantity,
+    containerPercent: 0,
+    taxName: rates.defaultRate.name,
+    taxPercent: rates.defaultRate.ratePercent,
+  };
 }

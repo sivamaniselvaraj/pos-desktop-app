@@ -82,6 +82,9 @@ export const MIRRORED: Record<string, Record<string, MirrorRule>> = {
     listInvoiceOrders: { scope: 'user' },
     listItemsForOrders: { scope: 'user' },
     getOrderDiscounts: { scope: 'user' },
+    // Offline edits (2026-12-11, docs/OFFLINE_EDITS.md): the outlet's editors with their PIN hashes, to check
+    // an approval PIN on this computer. Per user (the database lists them only for users who may edit or cancel).
+    listEditorApprovals: { scope: 'user' },
   },
   menu: {
     fetchMenu: { scope: 'shared' },

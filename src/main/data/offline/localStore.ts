@@ -134,6 +134,17 @@ const MIGRATIONS: string[] = [
   // 2026-11-30: the temporary numbers a queued order was given offline ("off-118").
   `alter table order_queue add column offline_order_ref text;
    alter table order_queue add column offline_invoice_ref text;`,
+  // 2026-12-09: offline sign-in (docs/OFFLINE_SIGN_IN.md). One row per account that signed in
+  // online on this computer: a scrypt hash of the password (never the password), the profile,
+  // when the database last confirmed it and the wrong-password count. Cleared on an outlet change.
+  `create table offline_logins (
+     email      text primary key,
+     user_id    text not null,
+     outlet_id  text not null,
+     record     text not null,
+     updated_at text not null
+   );
+   create index offline_logins_user on offline_logins(user_id);`,
 ];
 
 /** checked_at is only rewritten when older than this, so a busy read does not write on every call. */
@@ -293,13 +304,49 @@ export class LocalStore {
     if (this.boundOutlet === outletId) return false;
     const wiped = this.boundOutlet !== null;
     this.db.transaction(() => {
-      if (wiped) this.db.prepare('delete from snapshots').run();
+      if (wiped) {
+        this.db.prepare('delete from snapshots').run();
+        this.db.prepare('delete from offline_logins').run(); // another outlet's accounts never sign in here
+      }
       this.setMeta('outlet_id', outletId);
       this.setMeta('outlet_bound_at', this.now().toISOString());
     })();
     if (wiped) this.log(`outlet changed from ${this.boundOutlet} to ${outletId}: the local copy was cleared`);
     this.boundOutlet = outletId;
     return wiped;
+  }
+
+  // -------------------------------------------------------------------------
+  // Offline sign-in (docs/OFFLINE_SIGN_IN.md). The record is opaque here (auth/offlineLoginCore.ts).
+  // -------------------------------------------------------------------------
+  getOfflineLogin(email: string): unknown {
+    const row = this.db.prepare('select record from offline_logins where email = ?').get(email) as { record: string } | undefined;
+    return row ? (JSON.parse(row.record) as unknown) : null;
+  }
+
+  /** Every saved record of one account (it may have signed in with differently written emails). */
+  listOfflineLoginsForUser(userId: string): unknown[] {
+    const rows = this.db.prepare('select record from offline_logins where user_id = ?').all(userId) as { record: string }[];
+    return rows.map((r) => JSON.parse(r.record) as unknown);
+  }
+
+  putOfflineLogin(email: string, userId: string, outletId: string, record: unknown): void {
+    this.db
+      .prepare(
+        `insert into offline_logins(email, user_id, outlet_id, record, updated_at) values (?, ?, ?, ?, ?)
+         on conflict(email) do update set user_id = excluded.user_id, outlet_id = excluded.outlet_id,
+           record = excluded.record, updated_at = excluded.updated_at`,
+      )
+      .run(email, userId, outletId, JSON.stringify(record), this.now().toISOString());
+  }
+
+  /** Removes the account's records (password changed, account disabled). Returns how many. */
+  deleteOfflineLoginsForUser(userId: string): number {
+    return this.db.prepare('delete from offline_logins where user_id = ?').run(userId).changes;
+  }
+
+  countOfflineLogins(): number {
+    return (this.db.prepare('select count(*) as n from offline_logins').get() as { n: number }).n;
   }
 
   // -------------------------------------------------------------------------

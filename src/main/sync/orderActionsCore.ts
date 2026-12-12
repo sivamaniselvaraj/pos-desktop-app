@@ -20,6 +20,7 @@ import type { ActiveTakeawayOrder, OrderListFilter, OrderListPage, OrderListRow 
 import type { KotBoard, KotCard, KotStatus } from '../../shared/types';
 import type { TableCard } from '../../shared/types';
 import { PENDING_ORDER_PREFIX } from '../../shared/orderQueueTypes';
+import type { OfflineApproval } from '../../shared/offlineEditTypes';
 import type { ClosedBill } from './pendingOrdersCore';
 
 /** A dish of an order still in the queue: its line, to find the real dish once placed. */
@@ -37,7 +38,112 @@ export type OrderAction =
   | { op: 'complete'; orderId: string, userId: string }
   | { op: 'completeInvoice'; invoiceNumber: string, userId: string}
     | BillAction
-    | PaymentAction;
+    | PaymentAction
+    | EditItemAction
+    | DeleteItemAction
+    | CancelOrderAction
+    | CancelInvoiceAction
+    | DiscountAction;
+
+/** One line of an order in the database, as the order details showed it when the first edit was made (docs/OFFLINE_EDITS.md). */
+export interface EditBaseItem {
+  orderItemId: string;
+  menuItemId: string;
+  name: string;
+  quantity: number;
+  unitPrice: number;
+  isDeleted: boolean;
+  note?: string;
+  editedAt?: string;
+}
+
+/**
+ * An order of the database as it was when the first edit was made to it while the database could not be reached: its
+ * lines, discount and estimated totals. Kept with that action (the queue is saved on disk), so the screens can show the
+ * edited order without reading the database, also after a restart. Totals are estimates from this computer's menu
+ * and tax rates; the screens show the change between the estimate before and after.
+ */
+export interface EditBase {
+  orderId: string;
+  orderNumber: number;
+  invoiceNumber?: string;
+  /** Packaging is charged (a pickup order). */
+  includeContainer: boolean;
+  items: EditBaseItem[];
+  discount: import('../../shared/discountTypes').OrderDiscountInfo | null;
+  subtotal: number;
+  tax: number;
+  containerCharge: number;
+  discountAmount: number;
+  total: number;
+}
+
+/**
+ * Edit, remove, cancel and discount made while the database cannot be reached, or on an order still in the queue
+ * (docs/OFFLINE_EDITS.md). The editor's PIN was checked on this computer; the action keeps the editor and the PIN
+ * hash that matched (never the PIN), and `at`, when it was made. Order ids may be "pending:<request id>".
+ */
+export interface EditItemAction {
+  op: 'editItem';
+  orderId: string;
+  /** The line: a real order item id, or "pending:<request id>:<line>" for an order still in the queue. */
+  orderItemId: string;
+  quantity: number;
+  reason: string;
+  approval: OfflineApproval;
+  at: string;
+  /** The line of a queued order, to find the real one once it is placed. */
+  pendingItem?: PendingItemRef;
+  /** For the label. */
+  itemName?: string;
+  /** The order as it was before the first waiting edit (not set for a queued order, or when an earlier action has it). */
+  bases?: EditBase[];
+}
+
+export interface DeleteItemAction {
+  op: 'deleteItem';
+  orderId: string;
+  orderItemId: string;
+  reason: string;
+  approval: OfflineApproval;
+  at: string;
+  pendingItem?: PendingItemRef;
+  itemName?: string;
+  bases?: EditBase[];
+}
+
+export interface CancelOrderAction {
+  op: 'cancelOrder';
+  orderId: string;
+  reason: string;
+  approval: OfflineApproval;
+  at: string;
+  bases?: EditBase[];
+}
+
+/** "Cancel all" of a bill: every order on it (real ids and "pending:" ones), by the invoice (real or temporary). */
+export interface CancelInvoiceAction {
+  op: 'cancelInvoice';
+  invoiceNumber: string;
+  orderIds: string[];
+  reason: string;
+  approval: OfflineApproval;
+  at: string;
+  bases?: EditBase[];
+}
+
+/** Discount, complimentary or none on one or more orders (no editor approval; the cap is checked here and again by the database). */
+export interface DiscountAction {
+  op: 'discount';
+  orderIds: string[];
+  mode: 'percent' | 'amount' | 'complimentary' | 'none';
+  value: number | null;
+  reason: string | null;
+  /** The signed-in user's name, for the screens until the database has it. */
+  byName?: string;
+  at: string;
+  bases?: EditBase[];
+}
 
 /**
  * A bill printed on this computer while it could not reach the database
@@ -82,18 +188,33 @@ export function isMoneyAction(a: unknown): boolean {
   return op === 'bill' || op === 'payment';
 }
 
+/** An edit, remove, cancel or discount made here (docs/OFFLINE_EDITS.md). */
+export function isEditAction(a: unknown): boolean {
+  const op = (a as { op?: unknown } | null)?.op;
+  return op === 'editItem' || op === 'deleteItem' || op === 'cancelOrder' || op === 'cancelInvoice' || op === 'discount';
+}
+
+/**
+ * Actions that never stop trying by themselves (no 2-hour limit): money, and changes to an order that were approved
+ * and logged here. Dropping a cancel or an edit would leave the database different from the paper bill.
+ */
+export function keepsTrying(a: unknown): boolean {
+  return isMoneyAction(a) || isEditAction(a);
+}
+
 /** The request id of a "pending:<request id>" order id, else null. */
 export function pendingRequestId(orderId: string): string | null {
   return orderId.startsWith(PENDING_ORDER_PREFIX) ? orderId.slice(PENDING_ORDER_PREFIX.length) : null;
 }
 
 /** The lines of a queued order as the board shows them ("pending:<id>:<i>"), with which line of the same dish each is. */
-export function pendingItemRefs(orderId: string, items: { menuItemId: string }[]): PendingItemRef[] {
+export function pendingItemRefs(orderId: string, items: { menuItemId: string; line?: number; nth?: number }[]): PendingItemRef[] {
   const seen = new Map<string, number>();
   return items.map((it, i) => {
-    const nth = seen.get(it.menuItemId) ?? 0;
-    seen.set(it.menuItemId, nth + 1);
-    return { id: `${orderId}:${i}`, menuItemId: it.menuItemId, nth };
+    const counted = seen.get(it.menuItemId) ?? 0;
+    seen.set(it.menuItemId, counted + 1);
+    // `line` and `nth` are set once an edit removed some lines (applyEditsToPending): the place in the request, not in what is left.
+    return { id: `${orderId}:${it.line ?? i}`, menuItemId: it.menuItemId, nth: it.nth ?? counted };
   });
 }
 
@@ -137,6 +258,20 @@ export function actionLabel(a: OrderAction, what: string, stepName?: string): st
       return `${a.complete ? 'Bill' : 'Bill printed'} · ${what}${a.invoiceNumber ? ` · ${a.invoiceNumber}` : ''}`;
     case 'payment':
       return `Payment · ${what} · ${PAYMENT_NAMES[a.method]} ₹${a.amount.toFixed(2)}`;
+    case 'editItem':
+      return `Edit · ${what} · ${a.itemName ?? 'item'} → ${a.quantity}`;
+    case 'deleteItem':
+      return `Remove · ${what} · ${a.itemName ?? 'item'}`;
+    case 'cancelOrder':
+      return `Cancel · ${what}`;
+    case 'cancelInvoice':
+      return `Cancel all · ${what}${a.invoiceNumber ? ` · ${a.invoiceNumber}` : ''}`;
+    case 'discount':
+      return a.mode === 'none'
+        ? `Discount removed · ${what}`
+        : a.mode === 'complimentary'
+          ? `Complimentary · ${what}`
+          : `Discount · ${what} · ${a.mode === 'percent' ? `${a.value}%` : `₹${Number(a.value).toFixed(2)}`}`;
   }
 }
 

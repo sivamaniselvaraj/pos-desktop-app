@@ -142,8 +142,8 @@ export function OrderDetailModal({
   const discountFigures = totals
     ? { discountAmount: totals.discountAmount, totalAmount: totals.totalAmount, discountPercent: totals.discountValue }
     : discountSummary;
-  // Orders still in the queue are not in the database yet: no edit, remove,
-  // cancel or discount until they are synced (a discount covers the whole bill).
+  // Orders still in the queue are not in the database yet. Edit, remove, cancel and discount still work on them
+  // (docs/OFFLINE_EDITS.md): saved on this computer and sent once the orders are placed.
   const pendingRefs = orders.filter((o) => o.pendingRef).map((o) => o.pendingRef as string);
   const canDiscount =
     editable && !!onDiscount && !!discountFigures && can('orders.discount') && pendingRefs.length === 0;
@@ -362,6 +362,7 @@ export function OrderDetailModal({
                             
                             return (
                               <>
+                              {round.pendingRef && <span className={styles.tag}>not synced</span>}
                               { onCompleteRound && canCompleteRound &&(
                                 <button
                                   className={styles.smallBtn}

@@ -29,6 +29,7 @@
     "@timokunze/node-printer": "^0.6.37",
     "@mapbox/node-pre-gyp": "^2.0.3",
     "@supabase/supabase-js": "^2.108.2",
+    "bcryptjs": "^3.0.3",
     "better-sqlite3-multiple-ciphers": "^13.2.0",
     "cors": "^2.8.6",
     "electron-updater": "^6.8.11",

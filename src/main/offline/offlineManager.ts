@@ -4,6 +4,7 @@ import { db, offline } from '../data';
 import { refreshMenuCache } from '../menuCache';
 import { listActiveTakeaway } from '../dashboard/dashboardManager';
 import { refreshLastNumbers } from '../sync/offlineNumbers';
+import { keepCardBillsReady } from '../sync/offlineBills';
 import { ORDER_CACHE_DAYS, ORDER_CACHE_METHODS } from '../data/offline/offlineFacade';
 import { IpcChannels } from '../../shared/ipc';
 import type { OfflineStatus } from '../../shared/offlineTypes';
@@ -78,7 +79,7 @@ function pruneOrderCache(): void {
  */
 export function refreshLocalCopy(): Promise<void> {
   if (refreshing) return refreshing;
-  if (!offline.getStore() || !db.isConfigured() || offline.monitor.isOffline()) return Promise.resolve();
+  if (!offline.getStore() || !db.isConfigured() || offline.workingOffline()) return Promise.resolve();
   const outletId = config.outletId;
   if (!outletId) return Promise.resolve();
 
@@ -103,10 +104,13 @@ export function refreshLocalCopy(): Promise<void> {
         //db.orderAdmin.listKotSetup(),
         db.orderAdmin.getDiscountSettings(),
         db.orderAdmin.getDiscountOptions(),
+        // The outlet's editors' PIN hashes, to check an approval PIN offline (docs/OFFLINE_EDITS.md).
+        db.orderAdmin.listEditorApprovals(),
         //db.remoteOrders.getKotSettings(),
         // Order cache (docs/ORDER_QUEUE.md): the Dashboard tiles and the Takeaway tab, so they
         // still show the last known orders after the connection drops.
-        db.tables.listCards(),
+        // Each open bill's orders too (only those changed), so Print Bill works offline (docs/OFFLINE_BILLS.md).
+        db.tables.listCards().then(keepCardBillsReady),
         listActiveTakeaway(),
       );
     }

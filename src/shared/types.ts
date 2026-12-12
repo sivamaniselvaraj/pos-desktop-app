@@ -1079,3 +1079,20 @@ export interface InstallCheck {
   /** True while a print job is running or waiting. */
   printing: boolean;
 }
+
+
+/** One step of the outlet's KOT workflow, for colouring the Orders list's Kitchen pill. */
+export interface OrderKotStep {
+  code: string;
+  name: string;
+  color: string;
+  sortOrder: number;
+  isFinal: boolean;
+}
+
+/** What the Orders list needs to draw the Kitchen pill: the outlet's steps and the KDS board's waiting-time levels. */
+export interface OrderKotSetup {
+  steps: OrderKotStep[];
+  levels: { name: string; fromMinutes: number; color: string }[];
+}
+

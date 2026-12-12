@@ -1,16 +1,28 @@
 import { db, offline } from './data';
 import { listPendingOrders } from './sync/orderQueue';
 import { isPendingId, withPendingInvoiceView, withPendingRows } from './sync/pendingOrdersCore';
+
 import { classifyOrderError } from './sync/orderQueueCore';
 import { completeInvoiceOrQueue, completeOrderOrQueue, mustQueue, noteRowsForActions, queuedActions } from './sync/orderActions';
 import { reprintCardHere, reprintOrderHere } from './sync/offlineBills';
 import { findCardFor } from './sync/offlineBillsCore';
 import { listTables } from './dashboard/dashboardManager';
 import { withActionsOnRows } from './sync/orderActionsCore';
+import { withEditsOnRows, withEditsOnView } from './sync/offlineEditsCore';
+import {
+  cancelInvoiceOrQueue,
+  cancelOrderOrQueue,
+  deleteItemOrQueue,
+  discountOrQueue,
+  editedOrders,
+  editItemOrQueue,
+  noteViewForEdits,
+  registerViewLoader,
+} from './sync/offlineEdits';
 
 /** The read failed because the database cannot be reached (not a refusal). */
 function isConnectionError(err: unknown): boolean {
-  return offline.monitor.isOffline() || classifyOrderError(err) === 'retry';
+  return offline.workingOffline() || classifyOrderError(err) === 'retry';
 }
 import { config } from './config';
 import { orderManager } from './orderManager';
@@ -50,7 +62,10 @@ import { menuById } from './orderPricing';
  * rather than silently no-op'ing, since that's a mutation, not a read.
  * ---------------------------------------------------------------------------
  */
-
+/** The outlet's kitchen steps, for the Orders list's Kitchen pill. */
+export async function getOrderKotSetup() {
+  return db.orderAdmin.listKotSetup();
+}
 export async function listOrders(filter: OrderListFilter): Promise<OrderListPage> {
   const outletId = requireOutletId();
   let page: OrderListPage;
@@ -58,11 +73,17 @@ export async function listOrders(filter: OrderListFilter): Promise<OrderListPage
     page = await db.orderAdmin.listOrders(outletId, filter);
   } catch (err) {
     // Offline (or just gone offline) with no saved copy of this page: still show the queued orders.
-    if (!isConnectionError(err) || (await listPendingOrders()).length === 0) throw err;
+    if (!isConnectionError(err) || (await listPendingOrders({ includeCancelled: true })).length === 0) throw err;
     page = { rows: [], totalRows: 0 };
   }
   // Orders completed offline and not sent yet show as completed (docs/ORDER_QUEUE.md "Order actions offline").
-  const out = withActionsOnRows(withPendingRows(page, await listPendingOrders(), filter), queuedActions(), filter);
+  const actions = queuedActions();
+  // ...and edits, removes, discounts and cancels made offline show on them too (docs/OFFLINE_EDITS.md).
+  const out = withEditsOnRows(
+    withActionsOnRows(withPendingRows(page, await listPendingOrders({ includeCancelled: true }), filter), actions, filter),
+    await editedOrders(),
+    filter,
+  );
   noteRowsForActions(out.rows);
   return out;
 }
@@ -160,7 +181,18 @@ const SYNCED_NOT_SAVED_NOTICE =
  * instead of an error.
  */
 async function invoiceViewWithQueued(invoiceNumber: string): Promise<InvoiceOrderView> {
-  const pending = (await listPendingOrders()).filter((p) => p.invoiceRef === invoiceNumber);
+  const raw = await invoiceViewWithQueuedOrders(invoiceNumber);
+  // Edits, removes, discounts and cancels made offline, and bills printed offline, show at once (docs/OFFLINE_EDITS.md).
+  const view = withEditsOnView(raw, await editedOrders(), queuedActions(), invoiceNumber);
+  noteViewForEdits(invoiceNumber, view);
+  return view;
+}
+
+// Lets an edit made without opening the order first (a row's Cancel) read the bill it belongs to.
+registerViewLoader((invoiceNumber) => invoiceViewWithQueued(invoiceNumber));
+
+async function invoiceViewWithQueuedOrders(invoiceNumber: string): Promise<InvoiceOrderView> {
+  const pending = (await listPendingOrders({ includeCancelled: true })).filter((p) => p.invoiceRef === invoiceNumber);
   if (pending.length === 0) return syncedInvoiceView(invoiceNumber);
   let synced: InvoiceOrderView | null = null;
   let notice: string | undefined;
@@ -217,8 +249,11 @@ function requireOutletId(): string {
 const NOT_EDITABLE_MESSAGE =
   'Not authorized, item not found, or the order is not editable in its current status.';
 
+// Edit, remove, cancel and discounts work offline, and on orders still in the queue: made here and sent in turn
+// (docs/OFFLINE_EDITS.md). Online with an empty queue they go straight to the database as before.
 export async function editOrderItem(payload: EditOrderItemPayload): Promise<void> {
   const outletId = requireOutletId();
+  return editItemOrQueue(payload, async () => {
   // Fast-fail with a clear message before attempting the write; the write
   // re-checks everything itself.
   if (!(await db.orderAdmin.isItemEditable(payload.orderItemId))) throw new Error(NOT_EDITABLE_MESSAGE);
@@ -228,6 +263,7 @@ export async function editOrderItem(payload: EditOrderItemPayload): Promise<void
     quantity: payload.quantity,
     reason: payload.reason,
     approval: payload.approval,
+    });
   });
 }
 
@@ -237,8 +273,10 @@ export async function deleteOrderItem(
   approval: EditorApproval,
 ): Promise<void> {
   const outletId = requireOutletId();
+  return deleteItemOrQueue(orderItemId, reason, approval, async () => {
   if (!(await db.orderAdmin.isItemEditable(orderItemId))) throw new Error(NOT_EDITABLE_MESSAGE);
   await db.orderAdmin.deleteItem({ outletId, orderItemId, reason, approval });
+  });
 }
 
 export async function cancelOrderWithReason(
@@ -246,7 +284,8 @@ export async function cancelOrderWithReason(
   reason: string,
   approval: EditorApproval,
 ): Promise<void> {
-  await db.orderAdmin.cancelOrder({ outletId: requireOutletId(), orderId, reason, approval });
+  const outletId = requireOutletId();
+  return cancelOrderOrQueue(orderId, reason, approval, () => db.orderAdmin.cancelOrder({ outletId, orderId, reason, approval }));
 }
 
 export function getDiscountSettings(): Promise<DiscountSettings> {
@@ -290,7 +329,10 @@ export async function setOrderDiscount(p: SetOrderDiscountPayload): Promise<void
   }
   const reason = p.reason?.trim() ?? '';
   if (p.mode !== 'none' && (reason.length < 1 || reason.length > 200)) throw new Error('Enter a reason (up to 200 characters).');
-  await db.orderAdmin.setOrderDiscount({ orderIds: ids, mode: p.mode, value, reason: p.mode === 'none' ? null : reason });
+  const discountReason = p.mode === 'none' ? null : reason;
+  return discountOrQueue({ orderIds: ids, mode: p.mode, value, reason: discountReason }, () =>
+    db.orderAdmin.setOrderDiscount({ orderIds: ids, mode: p.mode, value, reason: discountReason }),
+  );
 }
 
 /** "Cancel all" for a dine-in invoice: every not-yet-cancelled round, one editor approval. */
@@ -299,7 +341,8 @@ export async function cancelInvoiceWithReason(
   reason: string,
   approval: EditorApproval,
 ): Promise<void> {
-  await db.orderAdmin.cancelInvoice({ outletId: requireOutletId(), invoiceNumber, reason, approval });
+  const outletId = requireOutletId();
+  return cancelInvoiceOrQueue(invoiceNumber, reason, approval, () => db.orderAdmin.cancelInvoice({ outletId, invoiceNumber, reason, approval }));
 }
 
 // Complete works offline: saved and sent in turn (docs/ORDER_QUEUE.md "Order actions offline").

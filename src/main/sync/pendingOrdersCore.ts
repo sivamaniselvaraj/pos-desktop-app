@@ -40,7 +40,11 @@ export interface PendingOrder {
   customerName: string | null;
   customerPhone: string | null;
   notes: string | null;
-  items: { menuItemId: string; name: string; quantity: number; note: string | null }[];
+  /**
+   * `line`: where the dish is in the request (its id is `pending:<request id>:<line>`), kept when an edit removes other
+   * lines; `nth`: which of the same dish it is (to find the real line once placed). Set by applyEditsToPending.
+   */
+  items: { menuItemId: string; name: string; quantity: number; note: string | null; line?: number; nth?: number }[];
   /** Estimates: the database recalculates them when it saves the order. */
   subtotal: number;
   tax: number;
@@ -50,6 +54,8 @@ export interface PendingOrder {
   placedBy?: string;
     /** Its KOT was printed on this computer while it waited (printQueuedKot). */
   kotPrinted?: boolean;
+  /** Cancelled offline (docs/OFFLINE_EDITS.md): listPendingOrders leaves it out unless asked. */
+  cancelled?: boolean;
 }
 
 export function pendingId(requestId: string): string {
@@ -109,7 +115,7 @@ export function pendingListRow(p: PendingOrder): OrderListRow {
     ...(p.orderType === DINE_IN_ORDER_TYPE && p.tableNumber ? { tableNumber: p.tableNumber } : {}),
     ...(p.invoiceRef ? { invoiceNumber: p.invoiceRef } : {}),
     orderCount: 1,
-    cancelledCount: 0,
+    cancelledCount: p.cancelled ? 1 : 0,
     kitchen: null,
     pendingSync: markOf(p),
   };
@@ -117,8 +123,10 @@ export function pendingListRow(p: PendingOrder): OrderListRow {
 
 /** Which queued orders a page of the Orders list shows: the Active or All filter, its search and dates. */
 export function pendingForFilter(pending: PendingOrder[], filter: OrderListFilter): PendingOrder[] {
-  if (filter.status && filter.status !== 'active') return [];
+  if (filter.status === 'completed') return [];
   return pending.filter((p) => {
+    // Cancelled offline (docs/OFFLINE_EDITS.md): under All and Cancelled only; the others are Active and All.
+    if (p.cancelled ? filter.status === 'active' : filter.status === 'cancelled') return false;
     if (filter.search && !matchesSearch(p, filter.search)) return false;
     const day = localDate(p.createdAt);
     if (filter.from && day < filter.from) return false;
@@ -192,13 +200,14 @@ export function pendingGroupRow(ps: PendingOrder[]): OrderListRow {
 export function withPendingRows(page: OrderListPage, pending: PendingOrder[], filter: OrderListFilter): OrderListPage {
   const fit = pendingForFilter(pending, filter);
   if (fit.length === 0) return page;
-  const groups = pendingByInvoice(fit);
+  // Orders cancelled offline are rows of their own; the rest are grouped by bill.
+  const groups = [...pendingByInvoice(fit.filter((p) => !p.cancelled)), ...fit.filter((p) => p.cancelled).map((p) => [p])];
   if (filter.page > 1) return { rows: page.rows, totalRows: page.totalRows + groups.length };
   const joined = new Set<OrderListRow>();
   const top: OrderListRow[] = [];
   for (const ps of groups) {
     const inv = ps[0].invoiceRef;
-    const row = inv ? page.rows.find((r) => !r.pendingSync && r.invoiceNumber === inv && !joined.has(r)) : undefined;
+    const row = inv && !ps[0].cancelled ? page.rows.find((r) => !r.pendingSync && r.invoiceNumber === inv && !joined.has(r)) : undefined;
     if (row) {
       joined.add(row);
       top.push(joinPending(row, ps));
@@ -333,7 +342,7 @@ export function pendingKotCards(pending: PendingOrder[], initialStatusId: string
     kotNo: 1,
     kotCount: 1,
     items: p.items.map((it, i) => ({
-      id: `${pendingId(p.requestId)}:${i}`,
+      id: `${pendingId(p.requestId)}:${it.line ?? i}`,
       name: it.name,
       quantity: it.quantity,
       note: it.note,
@@ -453,11 +462,11 @@ export function withPendingInvoiceView(
     if (taken.has(orderNumber)) orderNumber = -(n + 1);
     taken.add(orderNumber);
     const id = pendingId(p.requestId);
-    orders.push({ id, orderNumber, status: 'open', pendingRef: p.ref });
+    orders.push({ id, orderNumber, status: p.cancelled ? 'cancelled' : 'open', pendingRef: p.ref });
     p.items.forEach((it, i) => {
       const price = unitPrice(it.menuItemId) ?? 0;
       items.push({
-        orderItemId: `${id}:${i}`,
+        orderItemId: `${id}:${it.line ?? i}`,
         menuItemId: it.menuItemId,
         name: it.name,
         quantity: it.quantity,

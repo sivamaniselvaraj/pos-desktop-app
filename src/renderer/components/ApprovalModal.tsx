@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { EditorApproval } from '@shared/types';
+import { useOfflineStatus } from '../offline/useOfflineStatus';
 import shared from '../styles/shared.module.css';
 import styles from '../styles/ApprovalModal.module.css';
 
@@ -25,6 +26,8 @@ export function ApprovalModal({ action, onSubmit, onCancel }: ApprovalModalProps
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Offline (docs/OFFLINE_EDITS.md) the PIN is checked on this computer and the change is sent when the connection is back.
+  const offlineNow = useOfflineStatus()?.state === 'offline';
 
   const type = (value: string) => setPin(value.replace(/\D/g, '').slice(0, MAX));
 
@@ -82,6 +85,11 @@ export function ApprovalModal({ action, onSubmit, onCancel }: ApprovalModalProps
         <p id="approval-pin-hint" className={shared.fieldHint}>
           No PIN yet? An admin sets it in User management.
         </p>
+        {offlineNow && (
+          <p className={styles.hint}>
+            No internet: the PIN is checked on this computer and the change is sent to the database when the connection is back.
+          </p>
+        )}
 
         {error && <p className={styles.error}>{error}</p>}
 
@@ -90,7 +98,7 @@ export function ApprovalModal({ action, onSubmit, onCancel }: ApprovalModalProps
             Cancel
           </button>
           <button type="submit" className={styles.approveBtn} disabled={busy || pin.length < 4}>
-            {busy ? 'Verifying…' : 'Approve'}
+            {busy ? 'Checking…' : 'Approve'}
           </button>
         </div>
       </form>

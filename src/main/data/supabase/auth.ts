@@ -1,4 +1,4 @@
-import { getAuthedClient } from './sessionClient';
+import { forgetLocalSession, getAuthedClient } from './sessionClient';
 import type { AuthRepository, UserProfile } from '../ports';
 
 export const auth: AuthRepository = {
@@ -10,7 +10,16 @@ export const auth: AuthRepository = {
   },
 
   async signOut() {
-    await getAuthedClient().auth.signOut();
+    let failed = false;
+    try {
+      const { error } = await getAuthedClient().auth.signOut();
+      failed = Boolean(error);
+    } catch {
+      failed = true;
+    }
+    // Offline the library keeps the session when the server call fails; it must not come back
+    // for this user (or the next one) when the connection does (docs/OFFLINE_SIGN_IN.md).
+    if (failed) forgetLocalSession();
   },
 
   async getSessionUser() {

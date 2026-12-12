@@ -1,6 +1,6 @@
 import { getAuthedClient } from './sessionClient';
 import type { OrderEntryRepository } from '../ports';
-import { DINE_IN_ORDER_TYPE, OrderItem, type TaxRates } from '../../../shared/types';
+import type { TaxRates } from '../../../shared/types';
 
 export const orderEntry: OrderEntryRepository = {
   async getTaxRates() {
