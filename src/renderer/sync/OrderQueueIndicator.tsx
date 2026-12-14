@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useDismiss } from '../hooks/useDismiss';
 import type { OrderQueueEvent } from '@shared/orderQueueTypes';
 import { useOrderQueue, useOrderQueueEvents } from './useOrderQueue';
 import { queueStateText } from './orderQueue';
 import { shortTime } from '../offline/offline';
+import { printQueuedKot } from '../hooks/usePrintActions';
 import styles from './styles/OrderQueueIndicator.module.css';
 import { displayInvoiceNumber } from '../lib/format';
 
@@ -29,21 +31,8 @@ export function OrderQueueIndicator({ onOpenPage }: { onOpenPage?: () => void })
     return () => clearTimeout(t);
   }, [flash]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(open, ref, close);
 
   const jobs = status?.jobs ?? [];
   const failed = jobs.filter((j) => j.state === 'failed').length;
@@ -51,7 +40,7 @@ export function OrderQueueIndicator({ onOpenPage }: { onOpenPage?: () => void })
   if (jobs.length === 0 && !flash) return null;
 
   async function printKot(id: string) {
-    const r = await window.api.printQueuedKot(id).catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : String(e) }));
+    const r = await printQueuedKot(id);
     if (!r.ok) setKotError(r.message);
     else setKotError(null);
   }

@@ -30,11 +30,6 @@ export interface PhoneOrder {
   /** When the oldest unfinished item was created (ISO). Null when everything is done. */
   since: string | null;
 }
-export interface PhoneSnapshot {
-  steps: PhoneStep[];
-  levels: PhoneLevel[];
-  orders: PhoneOrder[];
-}
 
 /**
  * An open order of the outlet, placed anywhere (desktop alerts and phone
@@ -51,15 +46,6 @@ export interface OrderWatchSnapshot {
   orders: WatchOrder[];
   /** False when the database has no get_order_watch yet: only phone orders are in `orders`. */
   allOrders: boolean;
-}
-
-/** The phone-placed orders of a watch snapshot, for diffStates. */
-export function phoneSnapshot(w: OrderWatchSnapshot): PhoneSnapshot {
-  return {
-    steps: w.steps,
-    levels: w.levels,
-    orders: w.orders.filter((o): o is PhoneOrder => Boolean(o.deviceId)),
-  };
 }
 
 /** A paired phone, as config.apiDevices stores it. */

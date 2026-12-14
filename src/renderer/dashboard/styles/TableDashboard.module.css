@@ -53,15 +53,6 @@
   composes: errorBox from '../../styles/shared.module.css';
 }
 
-.success {
-  color: #15803d;
-  background: #dcfce7;
-  padding: 8px 12px;
-  border-radius: 6px;
-  margin-bottom: 12px;
-  font-size: 13px;
-}
-
 /* Tables | Takeaway switch in the page header */
 .viewTabs {
   display: flex;

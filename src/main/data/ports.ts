@@ -83,7 +83,7 @@ import type {
   DailySummaryReport
 } from '../../shared/reportTypes';
 import { MenuUploadLogBatch } from '../../shared/menuUploadTypes';
-import { OrderWatchSnapshot, PhoneSnapshot } from '../alerts/kotNotifierCore';
+import { OrderWatchSnapshot } from '../alerts/kotNotifierCore';
 
 
 
@@ -453,8 +453,6 @@ export interface MenuRepository {
 // Tax rates (Tax rates screen). Authorized server-side (tax.manage).
 // ---------------------------------------------------------------------------
 export interface RemoteOrderRepository {
-  /** Open orders placed from phones, with their KOT state and the notification settings (get_phone_orders). */
-  listPhoneOrders(): Promise<PhoneSnapshot>;
   /**
    * Every open order of the outlet (placed here, on another PC or from a phone) with its KOT state,
    * and the same settings (get_order_watch, docs/DESKTOP_ALERTS.md). On a database without it,

@@ -24,6 +24,8 @@ import type { TaxBreakdownLine } from '../../shared/types';
 import type { TableCard } from '../../shared/types';
 import { PENDING_ORDER_PREFIX } from '../../shared/orderQueueTypes';
 import type { PendingOrder } from './pendingOrdersCore';
+import { BillOrders } from '../data/ports';
+import { EditedOrder } from './offlineEditsCore';
 
 const r2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
 
@@ -184,4 +186,48 @@ export function syncedTotal(c: TableCard): number {
 export function copyIsCurrent(copy: { orders: { total: number }[] } | null, ids: string[], total: number): boolean {
   if (!copy || copy.orders.length !== ids.length) return false;
   return Math.abs(r2(copy.orders.reduce((n, o) => n + o.total, 0)) - r2(total)) < 0.005;
+}
+
+/**
+ * The bill's orders in the database with the edits, removes, discounts and cancels made offline applied
+ * (docs/OFFLINE_EDITS.md): a bill printed offline shows what the guest was told. A cancelled order leaves
+ * the bill; an edited one has its totals and tax lines as estimated from this computer's menu; the merged
+ * dishes change by the difference each edited order made.
+ */
+export function withEditsOnBillOrders(b: BillOrders, edited: Map<string, EditedOrder>): BillOrders {
+  if (edited.size === 0) return b;
+  const live = (items: { menuItemId: string; quantity: number; isDeleted: boolean }[]) => {
+    const m = new Map<string, number>();
+    for (const it of items) if (!it.isDeleted) m.set(it.menuItemId, (m.get(it.menuItemId) ?? 0) + it.quantity);
+    return m;
+  };
+  const change = new Map<string, number>();
+  const orders: FoodOrder[] = [];
+  for (const o of b.orders) {
+    const e = edited.get(o.id);
+    if (!e || !(e.changed || e.cancelled)) {
+      orders.push(o);
+      continue;
+    }
+    const before = live(e.originalItems);
+    const after = e.cancelled ? new Map<string, number>() : live(e.items);
+    for (const id of new Set([...before.keys(), ...after.keys()])) {
+      change.set(id, (change.get(id) ?? 0) + (after.get(id) ?? 0) - (before.get(id) ?? 0));
+    }
+    if (e.cancelled) continue;
+    orders.push({
+      ...o,
+      subtotal: e.subtotal,
+      tax: e.tax,
+      total: e.total,
+      containerCharge: e.containerCharge > 0 ? e.containerCharge : undefined,
+      discount: e.discountAmount > 0 ? e.discountAmount : undefined,
+      isComplimentary: e.discount?.mode === 'complimentary',
+      ...(e.taxBreakdown ? { taxBreakdown: e.taxBreakdown } : {}),
+    });
+  }
+  const items = b.items
+    .map((it) => (it.menuItemId && change.has(it.menuItemId) ? { ...it, quantity: it.quantity + (change.get(it.menuItemId) ?? 0) } : it))
+    .filter((it) => it.quantity > 0);
+  return { orders, items };
 }

@@ -7,15 +7,10 @@ import type { ApiTable, ManagedTableStatus, TableCard } from '../../shared/types
  * number order is shared with the Tables page (tablesManager.ts).
  */
 
-/** "1, 2, 2A, 10": leading number first, then the full text. */
-export function compareTableNumbers(a: string, b: string): number {
-  const na = /^\d{1,9}/.exec(a);
-  const nb = /^\d{1,9}/.exec(b);
-  if (na && nb && Number(na[0]) !== Number(nb[0])) return Number(na[0]) - Number(nb[0]);
-  if (na && !nb) return -1;
-  if (!na && nb) return 1;
-  return a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
-}
+import { compareTableNumbers, sortByTableNumber } from '../../shared/tableOrder';
+
+// The table number order lives in shared/tableOrder.ts (one order for every screen); re-exported for the tests.
+export { compareTableNumbers };
 
 export type PhoneTableRow = { tableId: string; tableNumber: string; floor: string; capacity: number | null; status: ManagedTableStatus; isActive: boolean };
 
@@ -33,7 +28,7 @@ export function tablesFromCards(cards: TableCard[]): ApiTable[] {
       isActive: c.isActive !== false,
     });
   }
-  const rows = [...byTable.values()].sort((a, b) => compareTableNumbers(a.tableNumber, b.tableNumber));
+  const rows = sortByTableNumber([...byTable.values()]);
   return toApiTables(rows, cards);
 }
 

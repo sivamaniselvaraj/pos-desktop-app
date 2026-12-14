@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { useDismiss } from '../hooks/useDismiss';
 import type { DesktopAlert } from '@shared/alertTypes';
 import { Icon } from '../components/Icon';
 import { useAlerts } from './useAlerts';
@@ -22,21 +23,8 @@ export function AlertBell({ onOpen }: { onOpen: (alert: DesktopAlert | 'settings
   const ref = useRef<HTMLDivElement>(null);
   const unread = snap?.unread ?? 0;
 
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(open, ref, close);
 
   const toggle = () => {
     setOpen((o) => !o);

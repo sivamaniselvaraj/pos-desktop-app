@@ -22,8 +22,9 @@ import { useLiveChange } from '../live/useLiveChange';
 import { PENDING_ORDER_PREFIX } from '@shared/orderQueueTypes';
 import { SyncStatusIcon } from '../components/SyncStatusIcon';
 import { useOrderItemActions } from '../hooks/useOrderItemActions';
+import { ORDERS_LIST_PAGE_SIZE, ordersListFilter } from '@shared/types';
 
-const PAGE_SIZE = 25;
+const PAGE_SIZE = ORDERS_LIST_PAGE_SIZE;
 // How often the list refreshes itself, so the Kitchen pills stay current.
 const AUTO_REFRESH_MS = 30_000;
 
@@ -109,6 +110,8 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  // Offline and this view was never saved here: only queued orders are listed (docs/ORDER_QUEUE.md "Orders list offline").
+  const [notSavedOffline, setNotSavedOffline] = useState(false);
   const inFlight = useRef(false);
   const reloadAgain = useRef(false);
   const seq = useRef(0);
@@ -155,20 +158,22 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
         setLoading(true);
         setError(null);
       }
-      const result = await window.api.listOrders({
+      const result = await window.api.listOrders(
+        ordersListFilter({
         status: statusFilter === 'all' ? null : statusFilter,
-        search: debouncedSearch || undefined,
-        from: fromDate || undefined,
-        to: toDate || undefined,
+          search: debouncedSearch,
+          from: fromDate,
+          to: toDate,
         page,
-        pageSize: PAGE_SIZE,
-      });
+        }),
+      );
       if (mine !== seq.current) return; // a newer request has been made since
       setRows(result.rows);
       lastFullAt.current = Date.now();
       const serverNow = result.rows.find((r) => r.kitchen?.now)?.kitchen?.now;
       if (serverNow) setClockOffsetMs(new Date(serverNow).getTime() - Date.now());
       setTotalRows(result.totalRows);
+      setNotSavedOffline(result.notSavedOffline === true);
       setUpdatedAt(new Date());
       setRefreshFailed(false);
       setError(null);
@@ -549,7 +554,7 @@ export function OrdersList({ onNewOrder }: { onNewOrder?: () => void } = {}) {
               {rows.length === 0 ? (
                 <tr>
                   <td colSpan={10} className={shared.pageMuted}>
-                    No orders match this filter.
+                    {notSavedOffline ? 'Nothing to show offline for this filter yet.' : 'No orders match this filter.'}
                   </td>
                 </tr>
               ) : (

@@ -17,7 +17,7 @@ interface NavItem {
 const KNOWN_ICONS = new Set<string>([
   'printer', 'dashboard', 'history', 'reports', 'settings', 'info', 'menu', 'print', 'table', 'foodMenu', 'orders', 
   'refresh', 'plus', 'check', 'trash', 'lock', 'logout', 'user', 'users', 'edit', 'view', 'save','taxIcon','kotIcon', 
-  'download', 'kdsIcon', 'upload', 'minus', 'timer', 'cloudOff', 'cloudUpload'
+  'download', 'kdsIcon', 'upload', 'minus', 'timer', 'cloudOff', 'cloudUpload',
 ]);
 
 interface SidebarProps {

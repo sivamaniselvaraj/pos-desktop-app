@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { db, type NewOrderLine } from './data';
 import { FinalOrderError } from './sync/orderQueue';
 import { registerOrderSource, submitOrderRequest, type OrderRequest } from './orderPlacement';
-import { menuById, pricedLine } from './orderPricing';
+import { menuById, pricedLine, rememberTaxRates } from './orderPricing';
 import { config } from './config';
 import { setOrderDiscount } from './ordersListManager';
 import { applyDiscount, computeTotals, type PricedLine } from '../shared/orderTotals';
@@ -25,7 +25,8 @@ import {
  */
 
 export function getTaxRate(): Promise<TaxRates> {
-  return db.orderEntry.getTaxRates();
+  // Also kept in memory for the estimates of orders edited offline (docs/OFFLINE_EDITS.md).
+  return db.orderEntry.getTaxRates().then(rememberTaxRates);
 }
 
 /** How long New order waits for the database before it says "saved, sending" and lets the cashier go on. */

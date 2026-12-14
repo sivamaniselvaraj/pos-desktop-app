@@ -157,7 +157,12 @@ function detailsOf(source: OrderSource, job: QueueJob<unknown>): JobDetails {
     customerName: req.customerName,
     customerPhone: req.customerPhone,
     notes: req.notes,
-    items: req.items.map((i) => ({ menuItemId: i.menuItemId, quantity: Number(i.quantity) || 0, note: i.note ?? null })),
+    items: req.items.map((i) => ({
+      menuItemId: i.menuItemId,
+      quantity: Number(i.quantity) || 0,
+      note: i.note ?? null,
+      ...(typeof i.unitPrice === 'number' && Number.isFinite(i.unitPrice) ? { unitPrice: i.unitPrice } : {}),
+    })),
     ...(req.totals ? { totals: req.totals } : {}),
   };
 }

@@ -8,15 +8,7 @@ import { DiscountModal } from './DiscountModal';
 import { Icon } from './Icon';
 import { ApprovalModal } from './ApprovalModal';
 import styles from '../styles/OrderDetailModal.module.css';
-import { displayInvoiceNumber, formatMoney as formatCurrency, formatDateTime, taxLabel } from '../lib/format';
-
-
-function statusLabel(status: string): string {
-  if (status === 'open') return 'Active';
-  if (status === 'completed') return 'Completed';
-  if (status === 'cancelled') return 'Cancelled';
-  return status;
-}
+import { displayInvoiceNumber, formatMoney as formatCurrency, formatDateTime, statusLabel, taxLabel } from '../lib/format';
 
 function statusClass(status: string): string {
   if (status === 'open') return styles.statusActive;
@@ -53,7 +45,7 @@ export interface OrderDetailModalProps {
    * Every order (round) in this batch. Length > 1 shows the "Orders: #, #, …" line and Order # group headers/columns; length <= 1 hides all of that grouping UI.
    * A round with `pendingRef` is still in this computer's order queue (docs/ORDER_DETAIL_MODAL.md "Orders not synced"): shown by its temporary number, read-only.
    */
-  orders: { id: string; orderNumber: number; status?: string; pendingRef?: string }[];
+  orders: { id: string; orderNumber: number; status?: string; pendingRef?: string; placedHere?: boolean }[];
   /** A line at the top, e.g. why only part of the bill is shown (offline). */
   notice?: string;
   meta?: OrderDetailModalMeta;
@@ -145,6 +137,9 @@ export function OrderDetailModal({
   // Orders still in the queue are not in the database yet. Edit, remove, cancel and discount still work on them
   // (docs/OFFLINE_EDITS.md): saved on this computer and sent once the orders are placed.
   const pendingRefs = orders.filter((o) => o.pendingRef).map((o) => o.pendingRef as string);
+  // Placed just before going offline: shown from what was ordered; its dishes have no line ids here yet.
+  const placedHere = orders.filter((o) => o.placedHere).map((o) => `#${o.orderNumber}`);
+  const isPlacedHere = (orderNumber: number | undefined) => orders.some((o) => o.placedHere && o.orderNumber === orderNumber);
   const canDiscount =
     editable && !!onDiscount && !!discountFigures && can('orders.discount') && pendingRefs.length === 0;
   const [discountOpen, setDiscountOpen] = useState(false);

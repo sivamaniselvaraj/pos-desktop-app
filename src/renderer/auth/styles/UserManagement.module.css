@@ -25,15 +25,6 @@
   background: #6b7280;
 }
 
-.success {
-  color: #15803d;
-  background: #dcfce7;
-  padding: 8px 12px;
-  border-radius: 6px;
-  margin-bottom: 12px;
-  font-size: 13px;
-}
-
 /* Same as .formModal in shared.module.css, kept here because .modalWide and .groupModal
    (GroupsPanel) change width, padding, max-height and overflow on the same element and must
    win over it, which only works inside one file. */

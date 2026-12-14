@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { useDismiss } from '../hooks/useDismiss';
 import { Icon } from './Icon';
 import { AlertBell } from '../alerts/AlertBell';
 import { OrderQueueIndicator } from '../sync/OrderQueueIndicator';
@@ -59,21 +60,8 @@ export function Header({ server, offline, version, onRefresh, onOpenAlert, onOpe
   const personaRef = useRef<HTMLDivElement>(null);
 
   // Close the account menu on a click outside it or on Escape.
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (personaRef.current && !personaRef.current.contains(e.target as Node)) setMenuOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenuOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [menuOpen]);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  useDismiss(menuOpen, personaRef, closeMenu);
 
   const displayName = user ? user.fullName || user.email : '';
 

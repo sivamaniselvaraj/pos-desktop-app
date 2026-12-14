@@ -183,7 +183,7 @@ function specOf(a: DiscountAction): DiscountSpec {
 
 /** Prices a queued order's lines (the menu and tax rates on this computer): totals for items, a discount and the order type. */
 export type PendingReprice = (
-  items: { menuItemId: string; quantity: number }[],
+  items: { menuItemId: string; quantity: number; unitPrice?: number }[],
   orderType: 'dine_in' | 'pickup' | 'takeaway',
   discount: DiscountSpec,
   /** The totals it had, for when nothing can be priced (no tax rates saved on this computer). */

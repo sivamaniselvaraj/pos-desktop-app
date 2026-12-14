@@ -25,6 +25,7 @@ import { cardKey, reuseUnchangedCards } from './tableCards';
 import type { LiveChange } from '@shared/liveTypes';
 import { PENDING_ORDER_PREFIX } from '@shared/orderQueueTypes';
 import { useOrderItemActions } from '../hooks/useOrderItemActions';
+//import { usePrintActions } from '../hooks/usePrintActions';
 
 const PAYMENT_METHODS: { value: PaymentMethod; label: string }[] = [
   { value: 'card', label: 'Card' },
@@ -105,7 +106,7 @@ export function Dashboard({
 
   const [viewTableId, setViewTableId] = useState<string | null>(null);
   const [viewInvoiceNumber, setViewInvoiceNumber] = useState<string | null>(null);
-  const [viewOrders, setViewOrders] = useState<{ id: string; orderNumber: number; pendingRef?: string }[]>([]);
+  const [viewOrders, setViewOrders] = useState<{ id: string; orderNumber: number; pendingRef?: string; placedHere?: boolean }[]>([]);
   const [viewNotice, setViewNotice] = useState<string | undefined>(undefined);
   const [viewItems, setViewItems] = useState<OrderDetailItem[]>([]);
   const [viewDiscounts, setViewDiscounts] = useState<OrderDiscountInfo[]>([]);
@@ -178,6 +179,9 @@ export function Dashboard({
     setMessage({ type, text });
     setTimeout(() => setMessage(null), 3000);
   }
+
+  // Print buttons shared with the Takeaway tab and the Orders list (hooks/usePrintActions.ts).
+  //const { handlePrintBill, handleSettleTableBill } = usePrintActions(flash, setBusyTableId);
 
   async function handlePrint(table: TableCard) {
     if (!table.tableId) return;

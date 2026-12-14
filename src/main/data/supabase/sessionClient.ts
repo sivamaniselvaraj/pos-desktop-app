@@ -9,7 +9,7 @@ function isConfigured(): boolean {
 }
 
 /**
- * supabaseAuthClient.ts
+ * sessionClient.ts
  * ---------------------------------------------------------------------------
  * Owns the SESSION-BEARING Supabase client — the one tied to whichever
  * operator is signed in — plus its encrypted-at-rest session storage.
@@ -113,5 +113,3 @@ export function getAnonClient(): SupabaseClient | null {
   if (!anon) anon = createClient(supabaseSettings.url, supabaseSettings.anonKey);
   return anon;
 }
-
-export { isConfigured as isSupabaseConfigured };

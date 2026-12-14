@@ -16,7 +16,7 @@ import { app, type BrowserWindow } from 'electron';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { db, offline, announceLocalChange } from '../data';
-import { estimateDiscounted, estimateTotals } from '../orderPricing';
+import { estimateEditedOrder, estimateTotals, ratesFromTotals, taxRatesForEstimates } from '../orderPricing';
 import type { PendingOrder } from './pendingOrdersCore';
 import { getCachedMenuItems } from '../menuCache';
 import { allocateOfflineRefs } from './offlineNumbers';
@@ -27,6 +27,7 @@ import { IpcChannels } from '../../shared/ipc';
 import type { OrderQueueEvent, OrderQueueStatus, OrderSyncEntry, OrderSyncLog, OrderSyncNowResult } from '../../shared/orderQueueTypes';
 import { refreshLocalCopy } from '../offline/offlineManager';
 import { addSyncEntry, parseSyncLog, syncLogView } from './orderSyncLogCore';
+import { rememberPlacedOrder, startRecentOrders } from './recentOrders';
 import { closedInvoices, isEditAction, keepsTrying, type OrderAction } from './orderActionsCore';
 import { applyEditsToPending, liveOnly, withLineMarks } from './offlineEditsCore';
 import {
@@ -39,6 +40,7 @@ import {
   type QueueStore,
 } from './orderQueueCore';
 import { getPrinterFor } from '../settings/settingsManager';
+import { orderManager } from '../orderManager';
 
 const FILE_NAME = 'order-queue.json';
 
@@ -51,7 +53,12 @@ export interface QueueRunResult {
 type Runner = (job: QueueJob<unknown>) => Promise<QueueRunResult>;
 /** Builds the KOT of a queued request from what is saved with it (menu names from the menu cache). */
 type KotBuilder = (job: QueueJob<unknown>) => FoodOrder;
-
+/**
+ * Runs right after a queued request's KOT printed here (printQueuedKot): a
+ * takeaway order's bill (sync/takeawayBill.ts). Answers a note for the screen
+ * or null; a throw is reported without undoing the KOT.
+ */
+type AfterKot = (job: QueueJob<unknown>) => Promise<string | null>;
 /**
  * What a queued request is: its order type and table (for its temporary
  * numbers), and what the screens show of it while it waits (listPendingOrders).
@@ -65,13 +72,15 @@ export interface JobDetails {
   customerName: string | null;
   customerPhone: string | null;
   notes: string | null;
-  items: { menuItemId: string; quantity: number; note: string | null }[];
+  /** unitPrice: the price New order showed (absent for a phone's order); for estimates after an offline edit. */
+  items: { menuItemId: string; quantity: number; note: string | null; unitPrice?: number }[];
   totals?: { subtotal: number; tax: number; containerCharge: number; total: number; discountAmount: number };
 }
 /** The order type and table of a queued request (for its temporary numbers). */
 type JobInfo = (job: QueueJob<unknown>) => JobDetails;
 const runners = new Map<QueueJobKind, Runner>();
 const kotBuilders = new Map<QueueJobKind, KotBuilder>();
+const afterKots = new Map<QueueJobKind, AfterKot>();
 const jobInfos = new Map<QueueJobKind, JobInfo>();
 
 /** A refusal that must not be retried, whatever its words say. */
@@ -79,10 +88,11 @@ export class FinalOrderError extends Error {
   readonly final = true;
 }
 
-export function registerOrderRunner(kind: QueueJobKind, run: Runner, kot?: KotBuilder, info?: JobInfo): void {
+export function registerOrderRunner(kind: QueueJobKind, run: Runner, kot?: KotBuilder, info?: JobInfo, afterKot?: AfterKot): void {
   runners.set(kind, run);
   if (kot) kotBuilders.set(kind, kot);
   if (info) jobInfos.set(kind, info);
+  if (afterKot) afterKots.set(kind, afterKot);
 }
 
 /** Temporary numbers for a queued request (offlineNumbers.ts): the next "off-" numbers, or its table's bill. */
@@ -209,6 +219,7 @@ function getQueue(): OrderQueue<unknown, QueueRunResult> {
           if (result.event.orderId) placedIds.set(job.id, result.event.orderId);
           if (result.event.invoiceNumber) placedInvoices.set(job.id, result.event.invoiceNumber);
           recordSync(job, 'placed', result.event, null);
+          void rememberPlaced(job, result.event, new Date().toISOString());
         }
         if (!waited && job.kind !== 'action') {
           send(IpcChannels.ORDER_QUEUE_EVENT, {
@@ -245,6 +256,37 @@ function announceIfQueuedOrdersChanged(status: OrderQueueStatus): void {
   announceLocalChange(['orders', 'tables']);
 }
 
+/** Menu item names from the menu cache, by id. */
+function menuNames(): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const it of getCachedMenuItems().items) if (typeof it.name === 'string') names.set(String(it.id), it.name);
+  return names;
+}
+
+/** A queued order's totals: the request's own (New order), else estimated from the tax rates (phones), else zero. */
+function totalsOf(d: JobDetails, rates: Awaited<ReturnType<typeof taxRatesForEstimates>>): NonNullable<JobDetails['totals']> {
+  if (d.totals) return d.totals;
+  return rates
+    ? { ...estimateTotals(d.items, d.orderType === PICK_UP_ORDER_TYPE, rates), discountAmount: 0 }
+    : { subtotal: 0, tax: 0, containerCharge: 0, total: 0, discountAmount: 0 };
+}
+
+/** The fields a queued order shows on the screens, the same while it waits and once placed. */
+function orderFields(job: QueueJob<unknown>, d: JobDetails, names: Map<string, string>) {
+  return {
+    kind: job.kind === 'phone' ? ('phone' as const) : ('pos' as const),
+    createdAt: job.createdAt,
+    orderType: d.orderType,
+    tableId: d.tableId,
+    tableNumber: d.tableNumber,
+    tableFloor: d.tableFloor,
+    customerName: d.customerName,
+    customerPhone: d.customerPhone,
+    notes: d.notes,
+    items: d.items.map((i) => ({ ...i, name: names.get(i.menuItemId) ?? 'Item' })),
+  };
+}
+
 /**
  * The orders still in this computer's queue, as the screens show them before
  * they reach the database: names from the menu cache, totals from the
@@ -254,39 +296,22 @@ export async function listPendingOrders(opts: { includeCancelled?: boolean } = {
   if (!queue || queue.size === 0) return [];
   const q = queue;
   const views = new Map(q.status().jobs.map((v) => [v.id, v]));
-  const names = new Map<string, string>();
-  for (const it of getCachedMenuItems().items) if (typeof it.name === 'string') names.set(String(it.id), it.name);
+  const names = menuNames();
   let rates: Awaited<ReturnType<typeof db.orderEntry.getTaxRates>> | null = null;
   const out: PendingOrder[] = [];
   for (const job of q.list()) {
     const v = views.get(job.id);
     const d = jobInfos.get(job.kind)?.(job);
     if (!v || !d) continue;
-    let totals = d.totals;
-    if (!totals) {
-      try {
-        rates ??= await db.orderEntry.getTaxRates();
-        totals = { ...estimateTotals(d.items, d.orderType === PICK_UP_ORDER_TYPE, rates), discountAmount: 0 };
-      } catch {
-        totals = { subtotal: 0, tax: 0, containerCharge: 0, total: 0, discountAmount: 0 };
-      }
-    }
+    if (!d.totals) rates ??= await taxRatesForEstimates();
+    const totals = totalsOf(d, rates);
     out.push({
       requestId: job.id,
-      kind: job.kind === 'phone' ? 'phone' : 'pos',
-      createdAt: job.createdAt,
+      ...orderFields(job, d, names),
       state: v.state,
       waitingForConnection: v.waitingForConnection,
       ref: v.ref,
       invoiceRef: v.offlineInvoiceRef,
-      orderType: d.orderType,
-      tableId: d.tableId,
-      tableNumber: d.tableNumber,
-      tableFloor: d.tableFloor,
-      customerName: d.customerName,
-      customerPhone: d.customerPhone,
-      notes: d.notes,
-      items: d.items.map((i) => ({ ...i, name: names.get(i.menuItemId) ?? 'Item' })),
       subtotal: totals.subtotal,
       tax: totals.tax,
       containerCharge: totals.containerCharge,
@@ -299,16 +324,44 @@ export async function listPendingOrders(opts: { includeCancelled?: boolean } = {
   const edits = queuedPayloads<OrderAction>('action');
   if (!edits.some(isEditAction)) return out;
   const marked = out.map(withLineMarks);
-  try {
-    rates ??= await db.orderEntry.getTaxRates();
-  } catch {
-    // no rates saved: an edited order's totals cannot be worked out, they show as they were
-  }
-  const known = rates;
+  // Never left as they were (2026-12-12, docs/OFFLINE_EDITS.md "Re-pricing offline"): the dishes at the
+  // price they were ordered at; tax rates from this computer's copy, else the last ones read, else the
+  // order's own average rate.
+  const known = rates ?? (await taxRatesForEstimates());
   const edited = applyEditsToPending(marked, edits, (items, orderType, discount, was) =>
-    known ? estimateDiscounted(items, orderType === 'pickup', known, discount) : was,
+    estimateEditedOrder(items, orderType === PICK_UP_ORDER_TYPE, known ?? ratesFromTotals(was), discount),
   );
   return opts.includeCancelled ? edited : liveOnly(edited);
+}
+
+/**
+ * Remembers a placed order for the screens' older copies (docs/ORDER_QUEUE.md "Orders placed just before
+ * going offline"): if the connection drops before they read it again, they still show it.
+ */
+async function rememberPlaced(job: QueueJob<unknown>, ev: QueueRunResult['event'], placedAt: string): Promise<void> {
+  try {
+    const d = jobInfos.get(job.kind)?.(job);
+    if (!d || !ev.orderId) return;
+    const totals = totalsOf(d, d.totals ? null : await taxRatesForEstimates());
+    // The database's own total and discount, when the sender reported them.
+    const total = typeof ev.total === 'number' ? ev.total : totals.total;
+    const discountAmount = typeof ev.discountAmount === 'number' ? ev.discountAmount : totals.discountAmount;
+    rememberPlacedOrder({
+      placedAt,
+      requestId: job.id,
+      orderId: ev.orderId,
+      orderNumber: ev.orderNumber ?? 0,
+      invoiceNumber: ev.invoiceNumber ?? null,
+      ...orderFields(job, d, menuNames()),
+      subtotal: totals.subtotal,
+      tax: totals.tax,
+      containerCharge: totals.containerCharge,
+      discountAmount,
+      total,
+    });
+  } catch (err) {
+    console.error('[orderQueue] could not remember the placed order:', err instanceof Error ? err.message : err);
+  }
 }
 
 /** Order ids of requests placed in this run (the sync history keeps them for 2 days too). */
@@ -355,6 +408,7 @@ export function enqueue<P>(input: QueueInput<P>): void {
 /** Call once at start-up, after the window exists. Sends what an earlier run left in the queue. */
 export function startOrderQueue(windowGetter: () => BrowserWindow | null): void {
   getWindow = windowGetter;
+  startRecentOrders();
   const q = getQueue();
   console.log(`[orderQueue] kept in ${queueWhere === 'local-db' ? 'the local database' : 'order-queue.json'}`);
   if (q.size > 0) console.log(`[orderQueue] ${q.size} order request(s) left from the last run; sending them.`);
@@ -482,7 +536,20 @@ export async function printQueuedKot(id: string): Promise<{ ok: boolean; message
     const partial = '';//describePartial(outcome);
     console.log(`[orderQueue] offline KOT ${order.offlineRef} printed${partial ? ` (${partial})` : ''}`);
     send(IpcChannels.ORDER_QUEUE_STATUS, q.status());
-    return { ok: true, message: partial ?? 'KOT printed.' };
+    let message = partial ?? 'KOT printed.';
+    // A takeaway order's bill, right after its KOT (docs/ORDER_QUEUE.md "Takeaway bill with the KOT").
+    const after = afterKots.get(job.kind);
+    if (after) {
+      try {
+        const note = await after(job);
+        if (note) message = `${message} ${note}`;
+      } catch (err) {
+        const why = err instanceof Error ? err.message : String(err);
+        console.warn(`[orderQueue] bill for queued order ${order.offlineRef} not printed: ${why}`);
+        message = `${message} The bill did not print (${why}); use Print Bill on the Takeaway tab.`;
+      }
+    }
+    return { ok: true, message };
   } catch (err) {
     q.releaseLocalKot(id);
     const message = err instanceof Error ? err.message : String(err);

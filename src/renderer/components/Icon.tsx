@@ -400,7 +400,10 @@ const paths: Record<IconName, ReactElement> = {
   ),
   kdsIcon:(
     <>
-      <text x="0" y="15" stroke="currentColor" strokeWidth="1" fill="currentColor" fontSize="12">KDS</text>
+      <rect x="2" y="4" width="20" height="16" rx="2" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="5" y="7" width="3.5" height="10" rx=".75" fill="currentColor" />
+      <rect x="10.25" y="7" width="3.5" height="7.5" rx=".75" fill="currentColor" />
+      <rect x="15.5" y="7" width="3.5" height="5" rx=".75" fill="currentColor" />
     </>
   ),
   kotIcon:(

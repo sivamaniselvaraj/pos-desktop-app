@@ -8,6 +8,8 @@ import type {
 import { compareTableNumbers } from './phoneTables';
 import { listPendingOrders } from '../sync/orderQueue';
 import { withPendingManagedTables } from '../sync/pendingOrdersCore';
+import { recentFor } from '../sync/recentOrders';
+import { withRecentManagedTables } from '../sync/recentOrdersCore';
 
 /**
  * tablesManager.ts
@@ -49,7 +51,9 @@ export async function listManagedTables(): Promise<ManagedTable[]> {
  */
 export async function listManagedTablesForScreens(): Promise<ManagedTable[]> {
   const [rows, pending] = await Promise.all([listManagedTables(), listPendingOrders()]);
-  return withPendingManagedTables(rows, pending);
+  // ...and tables of orders placed just before the connection dropped, which an older copy lacks.
+  const placed = recentFor('tables', 'listManaged', [requireOutletId()]);
+  return withPendingManagedTables(withRecentManagedTables(rows, placed), pending);
 }
 
 /**

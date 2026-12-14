@@ -19,8 +19,21 @@ export const addDays = (s: string, n: number): string => {
   return iso(d);
 };
 
+export interface DateRange {
+  from: string;
+  to: string;
+}
+
+export const rangeOk = (r: DateRange): boolean => !!r.from && !!r.to && r.from <= r.to;
+
+/** "2026-12-01 to 2026-12-14", one date when both ends are the same, or a hint when the range is not valid. */
+export function rangeLabel(r: DateRange): string {
+  if (!rangeOk(r)) return 'Pick a valid date range';
+  return r.from === r.to ? r.from : `${r.from} to ${r.to}`;
+}
+
 /** The date range for a preset, as seen in the organization's time zone. */
-export function presetRange(p: Exclude<Preset, 'custom'>): { from: string; to: string } {
+export function presetRange(p: Exclude<Preset, 'custom'>): DateRange {
   const today = dateInOrgZone(new Date());
   if (p === 'today') return { from: today, to: today };
   if (p === 'yesterday') {

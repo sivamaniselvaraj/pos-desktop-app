@@ -2,12 +2,14 @@ import type { BrowserWindow } from 'electron';
 import { config } from '../config';
 import { db, offline } from '../data';
 import { refreshMenuCache } from '../menuCache';
+import { rememberTaxRates } from '../orderPricing';
 import { listActiveTakeaway } from '../dashboard/dashboardManager';
 import { refreshLastNumbers } from '../sync/offlineNumbers';
 import { keepCardBillsReady } from '../sync/offlineBills';
 import { ORDER_CACHE_DAYS, ORDER_CACHE_METHODS } from '../data/offline/offlineFacade';
 import { IpcChannels } from '../../shared/ipc';
 import type { OfflineStatus } from '../../shared/offlineTypes';
+import { ORDERS_LIST_SAVED_VIEWS } from '../../shared/types';
 
 /**
  * offlineManager.ts
@@ -99,7 +101,7 @@ export function refreshLocalCopy(): Promise<void> {
         db.auth.loadProfile(userId),
         db.access.fetchMyAccess(),
         db.menu.listCategories(outletId),
-        db.orderEntry.getTaxRates(),
+        db.orderEntry.getTaxRates().then(rememberTaxRates), // also kept in memory for offline estimates (docs/OFFLINE_EDITS.md)
         db.kots.getWorkflow(),
         //db.orderAdmin.listKotSetup(),
         db.orderAdmin.getDiscountSettings(),
@@ -112,6 +114,9 @@ export function refreshLocalCopy(): Promise<void> {
         // Each open bill's orders too (only those changed), so Print Bill works offline (docs/OFFLINE_BILLS.md).
         db.tables.listCards().then(keepCardBillsReady),
         listActiveTakeaway(),
+        // Page 1 of the Orders list's Active and All, so the Orders list opens offline even if nobody
+        // opened it since the last refresh (2026-12-12, docs/ORDER_QUEUE.md "Orders list offline").
+        ...ORDERS_LIST_SAVED_VIEWS.map((f) => db.orderAdmin.listOrders(outletId, f)),
       );
     }
     pruneOrderCache();

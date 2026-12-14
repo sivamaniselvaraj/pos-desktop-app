@@ -44,7 +44,7 @@ export interface PendingOrder {
    * `line`: where the dish is in the request (its id is `pending:<request id>:<line>`), kept when an edit removes other
    * lines; `nth`: which of the same dish it is (to find the real line once placed). Set by applyEditsToPending.
    */
-  items: { menuItemId: string; name: string; quantity: number; note: string | null; line?: number; nth?: number }[];
+  items: { menuItemId: string; name: string; quantity: number; note: string | null; line?: number; nth?: number; unitPrice?: number }[];
   /** Estimates: the database recalculates them when it saves the order. */
   subtotal: number;
   tax: number;

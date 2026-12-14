@@ -43,6 +43,9 @@ import {
   type PricedPendingOrder,
 } from './offlineBillsCore';
 import { OFFLINE_PREFIX } from './offlineNumbersCore';
+import { withEditsOnBillOrders } from './offlineBillsCore';
+import { editedOrders } from './offlineEdits';
+import { recentByIds } from './recentOrders';
 import { getPrinterFor } from '../settings/settingsManager';
 
 export const NOT_SAVED_BILL =
@@ -68,15 +71,44 @@ async function syncedOrders(ids: string[]): Promise<BillOrders | null> {
   const real = ids.filter((id) => !pendingRequestId(id)).sort();
   if (real.length === 0) return null;
   try {
-    return await db.orders.fetchBillOrders(real);
+    return withEditsOnBillOrders(await db.orders.fetchBillOrders(real), await editedOrders());
   } catch (err) {
-    if (classifyOrderError(err) === 'retry' || offline.monitor.isOffline()) throw new Error(NOT_SAVED_BILL);
+    if (classifyOrderError(err) === 'retry' || offline.workingOffline()) throw new Error(NOT_SAVED_BILL);
     throw err;
   }
 }
 
+/**
+ * The bill's orders in the database, and its orders placed here just before the connection dropped that the
+ * saved copy lacks (docs/ORDER_QUEUE.md "Orders placed just before going offline"): those are priced like
+ * queued orders, by their real order number.
+ */
+async function syncedAndPlaced(ids: string[]): Promise<{ synced: BillOrders | null; placed: PricedPendingOrder[] }> {
+  try {
+    return { synced: await syncedOrders(ids), placed: [] };
+  } catch (err) {
+    const recent = recentByIds(ids);
+    if (!(err instanceof Error && err.message === NOT_SAVED_BILL) || recent.length === 0) throw err;
+    const placedIds = new Set(recent.map((r) => r.orderId));
+    const synced = await syncedOrders(ids.filter((id) => !placedIds.has(id)));
+    const rates = await db.orderEntry.getTaxRates();
+    const menu = menuById();
+    const placed = recent.map((r) =>
+      pricePendingOrder(
+        { ...r, ref: String(r.orderNumber), invoiceRef: r.invoiceNumber, state: 'sending', waitingForConnection: false },
+        (id, qty) => {
+          const m = menu.get(String(id));
+          return m ? { line: pricedLine(m, qty, rates), name: typeof m.name === 'string' ? m.name : undefined } : null;
+        },
+      ),
+    );
+    return { synced, placed };
+  }
+}
+
 async function buildBill(ids: string[], invoiceNumber: string | null, table: { tableNumber?: string | null; floor?: string | null }) {
-  const [synced, pending] = await Promise.all([syncedOrders(ids), pricedPending(ids)]);
+  const [{ synced, placed }, queued] = await Promise.all([syncedAndPlaced(ids), pricedPending(ids)]);
+  const pending = [...placed, ...queued];
   const bill = buildOfflineBill({
     synced,
     pending,

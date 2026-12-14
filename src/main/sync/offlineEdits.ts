@@ -49,7 +49,7 @@ import {
   type LinePricer,
   type PinCompare,
 } from './offlineEditsCore';
-import { pricedLineAt } from '../orderPricing';
+import { pricedLineAt, taxRatesForEstimates } from '../orderPricing';
 import { PENDING_ORDER_PREFIX } from '../../shared/orderQueueTypes';
 import type { EditorApproval, InvoiceOrderView, OrderDiscountInfo, SetOrderDiscountPayload } from '../../shared/types';
 import type { EditOrderItemPayload } from '../../shared/types';
@@ -75,7 +75,7 @@ export async function approveHere(approval: EditorApproval | undefined, editors?
   if (!editors) {
     try {
       list = await db.orderAdmin.listEditorApprovals();
-    } catch(err) {
+    } catch {
       list = []; // never saved on this computer yet: checkEditorPin says so
     }
   }
@@ -156,13 +156,10 @@ async function noteOf(orderId: string): Promise<OrderNote | undefined> {
 // ---------------------------------------------------------------------------
 // Prices and the screens
 
+/** Prices a line of an order in the database: this computer's copy of the tax rates, else the last ones read (taxRatesForEstimates). */
 async function linePricer(): Promise<LinePricer | null> {
-  try {
-    const rates = await db.orderEntry.getTaxRates();
-    return (menuItemId, unitPrice, quantity) => pricedLineAt(menuItemId, unitPrice, quantity, rates);
-  } catch {
-    return null;
-  }
+  const rates = await taxRatesForEstimates();
+  return rates ? (menuItemId, unitPrice, quantity) => pricedLineAt(menuItemId, unitPrice, quantity, rates) : null;
 }
 
 const NONE = new Map<string, EditedOrder>();

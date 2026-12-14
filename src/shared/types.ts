@@ -378,6 +378,12 @@ export interface InvoiceSequenceStatus {
 export interface OrderListPage {
   rows: OrderListRow[];
   totalRows: number;
+  /**
+   * True when the database could not be reached and this view (status, search, dates, page) was
+   * never saved on this computer: only orders still in this computer's queue are listed (2026-12-12,
+   * docs/ORDER_QUEUE.md "Orders list offline").
+   */
+  notSavedOffline?: boolean;
 }
 
 /** One open takeaway / pickup / delivery order on the Dashboard's Takeaway tab: an Orders list row plus who it is for. */
@@ -402,6 +408,37 @@ export interface OrderListFilter {
   page: number;
   pageSize: number;
 }
+
+/** Rows per Orders list page. */
+export const ORDERS_LIST_PAGE_SIZE = 25;
+
+/**
+ * The Orders list's request for one view. Built in one place so the views this computer saves ahead
+ * of time (offlineManager, `ORDERS_LIST_SAVED_VIEWS`) are stored under the same key as the page's own
+ * read: the local copy is keyed by the exact filter (2026-12-12).
+ */
+export function ordersListFilter(v: {
+  status: OrderListStatus | null;
+  search?: string;
+  from?: string;
+  to?: string;
+  page: number;
+}): OrderListFilter {
+  return {
+    status: v.status,
+    search: v.search || undefined,
+    from: v.from || undefined,
+    to: v.to || undefined,
+    page: v.page,
+    pageSize: ORDERS_LIST_PAGE_SIZE,
+  };
+}
+
+/** The views saved with every refresh of the local copy, so the Orders list opens offline even if nobody opened it: page 1 of Active and All. */
+export const ORDERS_LIST_SAVED_VIEWS: OrderListFilter[] = [
+  ordersListFilter({ status: 'active', page: 1 }),
+  ordersListFilter({ status: null, page: 1 }),
+];
 
 export interface OrderDetailItem {
   orderItemId: string;

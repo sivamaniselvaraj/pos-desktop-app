@@ -154,6 +154,8 @@ export class OfflineFacade {
   private unconfirmed = false;
   private wrapped = new WeakMap<object, object>();
   private readonly log: (msg: string) => void;
+  /** Told of every mirrored read the database answered (not the copy), with when the read started. */
+  private freshRead: ((repo: string, method: string, key: string, startedAt: string) => void) | null = null;
 
   constructor(private readonly deps: OfflineFacadeDeps) {
     this.log = deps.log ?? ((m) => console.log(`[offline] ${m}`));
@@ -243,6 +245,24 @@ export class OfflineFacade {
   }
 
   /**
+   * Called after each mirrored read the database itself answered, with the
+   * copy's key and the time the read started (2026-12-12, orders placed just
+   * before the connection dropped: docs/ORDER_QUEUE.md "Orders placed just
+   * before going offline"). Never called for an answer from the copy.
+   */
+  onFreshRead(listener: ((repo: string, method: string, key: string, startedAt: string) => void) | null): void {
+    this.freshRead = listener;
+  }
+
+  /** The key of a mirrored read's copy for the signed-in user, or null (not mirrored, nobody signed in). */
+  copyKey(repo: string, method: string, args: unknown[]): string | null {
+    const rule = MIRRORED[repo]?.[method];
+    if (!rule) return null;
+    const scope = rule.scope === 'shared' ? 'shared' : this.currentUserId ? `user:${this.currentUserId}` : null;
+    return scope ? snapshotKey(repo, method, scope, args) : null;
+  }
+
+  /**
    * The saved copy of a mirrored read, without asking the database (null when
    * none). Used to tell whether a copy is still up to date before reading it again.
    */
@@ -278,6 +298,7 @@ export class OfflineFacade {
       if (this.unconfirmed && repo !== 'auth') throw new OfflineError(NOT_SAVED_MESSAGE);
 
       let result: unknown;
+      const startedAt = new Date().toISOString();
       try {
         result = await withTimeout(
           Promise.resolve(fn(...args)),
@@ -299,6 +320,13 @@ export class OfflineFacade {
         return result;
       }
 
+      if (key && this.freshRead) {
+        try {
+          this.freshRead(repo, method, key, startedAt);
+        } catch (err) {
+          this.log(`fresh-read listener failed for ${repo}.${method}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
       if (usable) {
         try {
           store!.putSnapshot(outlet, key, { repo, method, scope: scope! }, result);

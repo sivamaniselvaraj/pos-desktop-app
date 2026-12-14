@@ -29,18 +29,3 @@
 .text strong {
   font-weight: 600;
 }
-
-.close {
-  background: transparent;
-  border: 1px solid currentColor;
-  border-radius: 6px;
-  padding: 4px 10px;
-  font-size: 12px;
-  color: inherit;
-  cursor: pointer;
-  opacity: 0.8;
-}
-
-.close:hover {
-  opacity: 1;
-}

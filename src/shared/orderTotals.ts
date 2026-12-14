@@ -77,6 +77,7 @@ export function computeTotals(lines: PricedLine[], includeContainer: boolean): O
   const tax = r2(breakdown.reduce((s, b) => s + b.tax, 0));
   return { subtotal, tax, containerCharge, total: r2(subtotal + tax + containerCharge), breakdown, containerPercent: containerPercent};
 }
+
 export interface DiscountedTotals extends OrderTotals {
   /** The money taken off (before tax). */
   discount: number;
@@ -109,6 +110,24 @@ export function applyDiscount(t: OrderTotals, d: NewOrderDiscount | null | undef
 }
 
 /** Combine the per-rate tax of several orders (a grouped table bill): one line per rate. */
+type BillSums = { subtotal: number; tax: number; total: number; discount: number; containerCharge: number };
+
+/** The money totals of a table bill's orders added up (printing a grouped bill). */
+export function sumBillTotals(
+  orders: { subtotal: number; tax: number; total: number; discount?: number | null; containerCharge?: number | null }[],
+): BillSums {
+  return orders.reduce<BillSums>(
+    (acc, o) => ({
+      subtotal: acc.subtotal + o.subtotal,
+      tax: acc.tax + o.tax,
+      total: acc.total + o.total,
+      discount: acc.discount + (o.discount ?? 0),
+      containerCharge: acc.containerCharge + (o.containerCharge ?? 0),
+    }),
+    { subtotal: 0, tax: 0, total: 0, discount: 0, containerCharge: 0 },
+  );
+}
+
 export function mergeTaxBreakdowns(lists: (TaxBreakdownLine[] | undefined)[]): TaxBreakdownLine[] {
   const m = new Map<string, TaxBreakdownLine>();
   for (const list of lists) {

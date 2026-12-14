@@ -1,6 +1,6 @@
 import { getAuthedClient } from './sessionClient';
 import type { RemoteOrderRepository } from '../ports';
-import { phoneSnapshot, type OrderWatchSnapshot } from '../../alerts/kotNotifierCore';
+import { type OrderWatchSnapshot } from '../../alerts/kotNotifierCore';
 import { OrderItem } from '../../../shared/types';
 
 function toJsonItems(items: OrderItem[]) {
@@ -70,10 +70,6 @@ function parseWatch(data: unknown, allOrders: boolean): OrderWatchSnapshot {
 }
 
 export const remoteOrders: RemoteOrderRepository = {
-  async listPhoneOrders() {
-    const w = parseWatch(await rpcJson('get_phone_orders'), false);
-    return phoneSnapshot(w);
-  },
   async listOrderWatch() {
     const { data, error } = await getAuthedClient().rpc('get_order_watch');
     if (error) {

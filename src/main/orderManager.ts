@@ -3,7 +3,7 @@ import { db } from './data';
 import { printOrderEscpos, printKot } from './printers/printerManager';
 import { getPrinterFor } from './settings/settingsManager';
 import { config } from './config';
-import { mergeTaxBreakdowns } from '../shared/orderTotals';
+import { mergeTaxBreakdowns, sumBillTotals } from '../shared/orderTotals';
 import { loadPendingPrintState, type PersistentIdSet } from './printers/pendingPrintState';
 import {
   DINE_IN_ORDER_TYPE,
@@ -287,6 +287,19 @@ class OrderManager extends EventEmitter {
       //     };
       //   }
       // }
+
+      // Idempotency guard: second settle on an already-completed batch prints
+      // nothing. ('completed' is the real closed-order status — see
+      // get_sales_report_uid in db/functions.sql for why 'settled' was wrong.)
+      if (orders.every((o) => o.status === 'completed')) {
+        const existing = this.orders.get(anchor.id);
+        return {
+          success: true,
+          orderId: anchor.id,
+          message: 'Order already settled',
+          printStatus: existing?.printStatus ?? 'printed',
+        };
+      }
   
       const isGrouped = orders.length > 1;
       const orderIds = orders.map((o) => o.id);
@@ -296,16 +309,18 @@ class OrderManager extends EventEmitter {
   
       // For a grouped table bill, sum every order's totals rather than using
       // just the anchor's own subtotal/tax/total.
-      const summed = orders.reduce(
-        (acc, o) => ({
-          subtotal: acc.subtotal + o.subtotal,
-          tax: acc.tax + o.tax,
-          total: acc.total + o.total,
-          discount: acc.discount + (o.discount ?? 0),
-          containerCharge: acc.containerCharge + (o.containerCharge ?? 0),
-        }),
-        { subtotal: 0, tax: 0, total: 0, discount: 0, containerCharge: 0 },
-      );
+      // const summed = orders.reduce(
+      //   (acc, o) => ({
+      //     subtotal: acc.subtotal + o.subtotal,
+      //     tax: acc.tax + o.tax,
+      //     total: acc.total + o.total,
+      //     discount: acc.discount + (o.discount ?? 0),
+      //     containerCharge: acc.containerCharge + (o.containerCharge ?? 0),
+      //   }),
+      //   { subtotal: 0, tax: 0, total: 0, discount: 0, containerCharge: 0 },
+      // );
+
+      const summed = sumBillTotals(orders);
   
       const billOrder: OrderWithStatus = {
         ...anchor,
@@ -334,19 +349,6 @@ class OrderManager extends EventEmitter {
       this.cacheForDisplay({ ...billOrder, printStatus: 'failed', errorMessage: message });
       return { success: false, orderId: anchor.id, message, printStatus: 'failed', error: 'PRINT_FAILED' };
     }
-
-    // Idempotency guard: second settle on an already-completed batch prints
-      // nothing. ('completed' is the real closed-order status — see
-      // get_sales_report_uid in db/functions.sql for why 'settled' was wrong.)
-      if (orders.every((o) => o.status === 'completed')) {
-        const existing = this.orders.get(anchor.id);
-        return {
-          success: true,
-          orderId: anchor.id,
-          message: 'Order already settled',
-          printStatus: existing?.printStatus ?? 'printed',
-        };
-      }
 
     await recordBillPrinted(orderIds);
 

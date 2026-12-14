@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import type { ManagedTable } from '@shared/types';
+import { compareTableNumbers } from '@shared/tableOrder';
 import { floorOf, stripPrefix, tableState, type TableStatusFilter } from './tablePickerFilters';
 
 /**
@@ -34,7 +35,7 @@ export function useTablePicker(
       .filter((t) => tableFloor === 'All' || floorOf(t) === tableFloor)
       .filter((t) => tableStatus === 'all' || tableState(t) === tableStatus)
       .filter((t) => !tq || t.tableNumber.toLowerCase().includes(tq))
-      .sort((a, b) => a.tableNumber.localeCompare(b.tableNumber, undefined, { numeric: true, sensitivity: 'base' }));
+      .sort((a, b) => compareTableNumbers(a.tableNumber, b.tableNumber));
   }, [tables, tableFloor, tableStatus, tableQuery]);
   // Grouped by floor only when showing every floor and there is more than one.
   const pickerGroups = useMemo(() => {

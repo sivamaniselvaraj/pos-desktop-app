@@ -65,3 +65,11 @@ export function dateInOrgZone(d: Date): string {
 export function taxLabel(): string {
   return org.taxLabel;
 }
+
+/** An order's status as the Orders list and order detail show it (open is Active). */
+export function statusLabel(status: string): string {
+  if (status === 'open') return 'Active';
+  if (status === 'completed') return 'Completed';
+  if (status === 'cancelled') return 'Cancelled';
+  return status;
+}

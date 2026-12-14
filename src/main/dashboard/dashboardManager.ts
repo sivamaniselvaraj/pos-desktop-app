@@ -1,14 +1,21 @@
 import { db, offline } from '../data';
 import { listPendingOrders } from '../sync/orderQueue';
+import { recentFor } from '../sync/recentOrders';
+import { withRecentTables, withRecentTakeaway } from '../sync/recentOrdersCore';
 import { withPendingTables, withPendingTakeaway } from '../sync/pendingOrdersCore';
 import { classifyOrderError } from '../sync/orderQueueCore';
-import { noteRowsForActions, queuedActions } from '../sync/orderActions';
-import { withActionsOnTables, withActionsOnTakeaway } from '../sync/orderActionsCore';
+import { mustQueue, noteRowsForActions, queuedActions } from '../sync/orderActions';
+import { closedBills, withActionsOnTables, withActionsOnTakeaway } from '../sync/orderActionsCore';
+import { keepBillsReady, keepCardBillsReady, savePaymentOrQueue, settleCardHere, settleOrderHere } from '../sync/offlineBills';
+import { findCardFor } from '../sync/offlineBillsCore';
+import { withEditsOnTables, withEditsOnTakeaway } from '../sync/offlineEditsCore';
+import { editedOrders } from '../sync/offlineEdits';
 import { config } from '../config';
+import { sortByTableNumber } from '../../shared/tableOrder';
 import { noteTableCards } from '../sync/offlineNumbers';
 import { orderManager } from '../orderManager';
 import { printQueue } from '../printers/printQueueManager';
-import { type TableCard, type SavePaymentPayload, type ActiveTakeawayList, DINE_IN_ORDER_TYPE } from '../../shared/types';
+import { type TableCard, type SavePaymentPayload, type ActiveTakeawayList, DINE_IN_ORDER_TYPE, PrintOrderResponse } from '../../shared/types';
 
 /**
  * dashboardManager.ts
@@ -34,15 +41,28 @@ function requireOutletId(): string {
 }
 
 export async function listTables(): Promise<TableCard[]> {
-  const cards = await db.tables.listCards();
+  // Orders placed just before the connection dropped, which an older copy lacks (docs/ORDER_QUEUE.md
+  // "Orders placed just before going offline"); none when the database itself answered.
+  const cards = withRecentTables(await db.tables.listCards(), recentFor('tables', 'listCards', []));
   noteTableCards(cards); // running bills and the newest invoice, for temporary numbers offline (docs/ORDER_QUEUE.md)
+  keepCardBillsReady(cards); // each open bill's orders kept on this computer, for Print Bill offline (docs/OFFLINE_BILLS.md)
   // Orders still in this computer's queue show on their tables, marked not synced (docs/ORDER_QUEUE.md).
-  // ...and bills completed offline show as printed bills waiting for payment.
-  return withActionsOnTables(withPendingTables(cards, await listPendingOrders()), queuedActions());
+  // ...and bills printed, completed or paid offline show as they will be once sent (docs/OFFLINE_BILLS.md).
+  // ...and edits, removes, discounts and cancels made offline (docs/OFFLINE_EDITS.md).
+  const actions = queuedActions();
+  const edited = withEditsOnTables(cards, await editedOrders());
+  const shown = withActionsOnTables(withPendingTables(edited, await listPendingOrders(), closedBills(actions)), actions);
+  // Tiles in table number order, 1, 1a, 1b, 2 ... 10, not the database's text order (docs/DASHBOARD_TABLES.md "Tile order").
+  return sortByTableNumber(shown);
 }
 
+/**
+ * Record payment on a printed bill. Offline, on a bill with orders still in
+ * the queue, or with anything still waiting, it is saved in the order queue
+ * and sent in turn (docs/OFFLINE_BILLS.md).
+ */
 export function savePayment(payload: SavePaymentPayload): Promise<void> {
-  return db.tables.savePayment(payload);
+  return savePaymentOrQueue(payload, listTables);
 }
 
 // One read of open orders for the Dashboard Takeaway tab. A busy outlet has far
@@ -58,14 +78,23 @@ const ACTIVE_TAKEAWAY_SCAN = 200;
 export async function listActiveTakeaway(): Promise<ActiveTakeawayList> {
   const outletId = requireOutletId();
   let result: Awaited<ReturnType<typeof db.orderAdmin.listOrders>>;
+  const filter = { status: 'active' as const, page: 1, pageSize: ACTIVE_TAKEAWAY_SCAN };
   try {
-    result = await db.orderAdmin.listOrders(outletId, { status: 'active', page: 1, pageSize: ACTIVE_TAKEAWAY_SCAN });
+    result = await db.orderAdmin.listOrders(outletId, filter);
   } catch (err) {
-    // Offline with no saved copy yet: still show the queued orders.
-    if (!(offline.monitor.isOffline() || classifyOrderError(err) === 'retry') || (await listPendingOrders()).length === 0) throw err;
+    // Offline with no saved copy yet: still show the queued orders and the ones placed just before.
+    if (
+      !(offline.workingOffline() || classifyOrderError(err) === 'retry') ||
+      ((await listPendingOrders()).length === 0 && recentFor('orderAdmin', 'listOrders', [outletId, filter]).length === 0)
+    ) {
+      throw err;
+    }
     result = { rows: [], totalRows: 0 };
   }
+  const placedJustBefore = recentFor('orderAdmin', 'listOrders', [outletId, filter]);
   const rows = result.rows.filter((r) => r.orderType !== DINE_IN_ORDER_TYPE);
+    // Each order's bill kept on this computer, for Print Bill offline (docs/OFFLINE_BILLS.md).
+    keepBillsReady(rows.map((r) => ({ ids: [r.orderId], total: r.totalAmount })));
   let customers = new Map<
     string,
     { orderNumber: number; customerName: string | null; customerPhone: string | null }
@@ -90,8 +119,12 @@ export async function listActiveTakeaway(): Promise<ActiveTakeawayList> {
       };
     })
     .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+  const withPlaced = withRecentTakeaway(orders, placedJustBefore);
   // Takeaway orders still in this computer's queue, marked not synced, less those completed offline (docs/ORDER_QUEUE.md).
-  const shown = withActionsOnTakeaway(withPendingTakeaway(orders, await listPendingOrders()), queuedActions());
+  const shown = withActionsOnTakeaway(
+    withPendingTakeaway(withEditsOnTakeaway(withPlaced, await editedOrders()), await listPendingOrders()),
+    queuedActions(),
+  );
   noteRowsForActions(shown);
   return {
     orders: shown,
@@ -107,7 +140,51 @@ export async function listActiveTakeaway(): Promise<ActiveTakeawayList> {
  * so the card shows Occupied with payment pending. Already-settled orders
  * print nothing (use reprintTableBill for a duplicate).
  */
-export async function settleTableBill(orderId: string): Promise<void> {
-  const result = await printQueue.enqueue(() => orderManager.handleIncoming(orderId, 'settle'));
+export async function settleTableBill(orderId: string): Promise<string | void> {
+  // Offline, orders of the bill still in the queue, or anything waiting ahead: the bill is
+  // printed here and the settle is sent later, behind the orders (docs/OFFLINE_BILLS.md).
+  if (mustQueue(orderId)) return settleHere(orderId);
+  let result: PrintOrderResponse;
+  try {
+    result = await printQueue.enqueue(() => orderManager.handleIncoming(orderId, 'settle'));
+  } catch (err) {
+    // The connection dropped before anything printed: print it here instead.
+    if (classifyOrderError(err) === 'retry') return settleHere(orderId);
+    throw err;
+  }
   if (!result.success) throw new Error(result.message);
+}
+
+async function settleHere(orderId: string): Promise<string | void> {
+  const card = findCardFor(await listTables(), orderId);
+  if (!card) throw new Error('This bill is no longer on the Dashboard.');
+  // Already printed: nothing to settle (Print duplicate bill reprints it).
+  if (card.cardStatus !== 'active') return `The bill for Table ${card.tableNumber} is already printed. Use Print duplicate bill for a copy.`;
+  return settleCardHere(card);
+}
+
+/**
+ * A phone's Settle while this computer is offline or the queue is busy
+ * (docs/OFFLINE_BILLS.md): the table's running bill, or one takeaway order by
+ * number, printed here. Null when the request is not for this path.
+ */
+export async function settleForPhoneHere(
+  req: { tableNumber: string } | { orderNumber: number },
+): Promise<PrintOrderResponse> {
+  if ('tableNumber' in req) {
+    const cards = (await listTables()).filter(
+      (c) => c.tableNumber.trim().toLowerCase() === req.tableNumber.trim().toLowerCase(),
+    );
+    if (cards.length === 0) return { success: false, orderId: '', message: `Table ${req.tableNumber} not found`, printStatus: 'failed', error: 'NOT_FOUND' };
+    const running = cards.find((c) => c.cardStatus === 'active');
+    if (!running) {
+      return { success: true, orderId: '', message: 'Order already settled', printStatus: 'printed' };
+    }
+    const message = await settleCardHere(running);
+    return { success: true, orderId: running.orderId ?? '', message, printStatus: 'printed' };
+  }
+  const order = (await listActiveTakeaway()).orders.find((o) => o.orderNumber === String(req.orderNumber) && !o.pendingSync);
+  if (!order) return { success: false, orderId: '', message: `No open order #${req.orderNumber}`, printStatus: 'failed', error: 'NOT_FOUND' };
+  const message = await settleOrderHere(order.orderId);
+  return { success: true, orderId: order.orderId, message, printStatus: 'printed' };
 }

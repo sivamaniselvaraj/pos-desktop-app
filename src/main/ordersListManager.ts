@@ -1,7 +1,8 @@
 import { db, offline } from './data';
 import { listPendingOrders } from './sync/orderQueue';
+import { recentFor } from './sync/recentOrders';
+import { withRecentInvoiceView, withRecentRows } from './sync/recentOrdersCore';
 import { isPendingId, withPendingInvoiceView, withPendingRows } from './sync/pendingOrdersCore';
-
 import { classifyOrderError } from './sync/orderQueueCore';
 import { completeInvoiceOrQueue, completeOrderOrQueue, mustQueue, noteRowsForActions, queuedActions } from './sync/orderActions';
 import { reprintCardHere, reprintOrderHere } from './sync/offlineBills';
@@ -69,13 +70,17 @@ export async function getOrderKotSetup() {
 export async function listOrders(filter: OrderListFilter): Promise<OrderListPage> {
   const outletId = requireOutletId();
   let page: OrderListPage;
+  let notSavedOffline = false;
   try {
     page = await db.orderAdmin.listOrders(outletId, filter);
   } catch (err) {
     // Offline (or just gone offline) with no saved copy of this page: still show the queued orders.
     if (!isConnectionError(err) || (await listPendingOrders({ includeCancelled: true })).length === 0) throw err;
     page = { rows: [], totalRows: 0 };
+    notSavedOffline = true;
   }
+  // Orders placed just before the connection dropped, which an older copy lacks (docs/ORDER_QUEUE.md).
+  page = withRecentRows(page, recentFor('orderAdmin', 'listOrders', [outletId, filter]), filter);
   // Orders completed offline and not sent yet show as completed (docs/ORDER_QUEUE.md "Order actions offline").
   const actions = queuedActions();
   // ...and edits, removes, discounts and cancels made offline show on them too (docs/OFFLINE_EDITS.md).
@@ -85,7 +90,7 @@ export async function listOrders(filter: OrderListFilter): Promise<OrderListPage
     filter,
   );
   noteRowsForActions(out.rows);
-  return out;
+  return notSavedOffline ? { ...out, notSavedOffline } : out;
 }
 
 /**
@@ -162,11 +167,30 @@ export async function getInvoiceOrderView(invoiceNumber: string): Promise<Invoic
   return invoiceViewWithQueued(invoiceNumber);
 }
 
+const PLACED_NOT_SAVED_NOTICE =
+  'No internet connection: this bill was not saved on this computer, so only the orders placed here just before the connection dropped are shown. The rest show when the connection is back.';
+
 async function syncedInvoiceView(invoiceNumber: string): Promise<InvoiceOrderView> {
-  const orders = await db.orderAdmin.listInvoiceOrders(invoiceNumber);
-    if (orders.length === 0) return { orders, items: [], discounts: [] };
+  let orders: InvoiceOrders;
+  try {
+    orders = await db.orderAdmin.listInvoiceOrders(invoiceNumber);
+  } catch (err) {
+    // Offline, this bill never saved here, but orders on it were placed here just before (docs/ORDER_QUEUE.md).
+    const placed = isConnectionError(err) ? recentFor('orderAdmin', 'listInvoiceOrders', [invoiceNumber]) : [];
+    if (!placed.some((r) => r.invoiceNumber === invoiceNumber)) throw err;
+    return withRecentInvoiceView(null, placed, invoiceNumber, menuUnitPrice, PLACED_NOT_SAVED_NOTICE);
+  }
+  const placed = recentFor('orderAdmin', 'listInvoiceOrders', [invoiceNumber]);
+  if (orders.length === 0) return withRecentInvoiceView({ orders, items: [], discounts: [] }, placed, invoiceNumber, menuUnitPrice);
   const [items, discounts] = await Promise.all([itemsForOrders(orders), discountsForOrders(orders)]);
-  return { orders, items, discounts };
+  return withRecentInvoiceView({ orders, items, discounts }, placed, invoiceNumber, menuUnitPrice);
+}
+
+/** A dish's price on this computer's menu, or null. */
+function menuUnitPrice(id: string): number | null {
+  const m = menuById().get(String(id));
+  const price = m ? Number(m.price) : NaN;
+  return Number.isFinite(price) ? price : null;
 }
 
 const SYNCED_NOT_SAVED_NOTICE =
