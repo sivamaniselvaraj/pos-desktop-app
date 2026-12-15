@@ -207,7 +207,7 @@ begin
   values (
     v_order_id, p_order_item_id,
     (v_old->>'quantity')::numeric, (v_new->>'quantity')::numeric,
-    auth.uid(), v_at, now(), v_order::json, trim(p_reason), 'edit_item'
+    auth.uid(), v_at, now(), v_order::json, trim(p_reason), 'orders.item.edit'
   );
 
   return jsonb_build_object('ok', true);
@@ -306,7 +306,7 @@ begin
   values (
     v_order_id, p_order_item_id,
     (v_old->>'quantity')::numeric, null,
-    auth.uid(), v_at, now(), v_order::json, trim(p_reason), 'delete_item'
+    auth.uid(), v_at, now(), v_order::json, trim(p_reason), 'orders.item.delete'
   );
 
   return jsonb_build_object('ok', true);
@@ -395,7 +395,7 @@ begin
      created_at, order_details, reason, activity)
   values (
     p_order_id, null, null, null,
-    auth.uid(), v_at, now(), v_order::json, trim(p_reason), 'cancel_order'
+    auth.uid(), v_at, now(), v_order::json, trim(p_reason), 'orders.cancelled'
   );
 
   return jsonb_build_object('ok', true);
@@ -493,7 +493,7 @@ begin
       (order_id, order_item_id, old_quantity, new_quantity, changed_by, changed_at,
        created_at, order_details, reason, activity)
     values (v_id, null, null, null, auth.uid(), v_at, now(), v_order::json,
-            trim(p_reason), 'cancel_order');
+            trim(p_reason), 'orders.cancelled');
   end loop;
 
   if v_table_ids is not null then
