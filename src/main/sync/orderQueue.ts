@@ -22,7 +22,7 @@ import { getCachedMenuItems } from '../menuCache';
 import { allocateOfflineRefs } from './offlineNumbers';
 import { printQueue } from '../printers/printQueueManager';
 import { printKot } from '../printers/printerManager';
-import { DINE_IN_ORDER_TYPE, PICK_UP_ORDER_TYPE, type FoodOrder, type OrderItem } from '../../shared/types';
+import { DINE_IN_ORDER_TYPE, PICK_UP_ORDER_TYPE, type FoodOrder } from '../../shared/types';
 import { IpcChannels } from '../../shared/ipc';
 import type { OrderQueueEvent, OrderQueueStatus, OrderSyncEntry, OrderSyncLog, OrderSyncNowResult } from '../../shared/orderQueueTypes';
 import { refreshLocalCopy } from '../offline/offlineManager';
@@ -40,7 +40,6 @@ import {
   type QueueStore,
 } from './orderQueueCore';
 import { getPrinterFor } from '../settings/settingsManager';
-import { orderManager } from '../orderManager';
 
 const FILE_NAME = 'order-queue.json';
 

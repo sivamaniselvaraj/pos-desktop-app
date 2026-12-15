@@ -192,9 +192,14 @@ function madeHere(orderIds: string[]): boolean {
   return orderIds.some((id) => pendingRequestId(id) !== null) || mustQueue(null);
 }
 
-/** Runs `direct`; if the connection drops during it, or the change must be made here, `here` instead. A refusal is an error as before. */
-async function directOrHere(orderIds: string[], direct: () => Promise<void>, here: () => Promise<void>): Promise<void> {
-  if (madeHere(orderIds)) return here();
+/**
+ * Runs `direct`; if the connection drops during it, or the change must be made here, `here` instead. A refusal is an error as before.
+ * `justPlaced`: the order was placed by the order queue's send that is still running (New order's discount, 2026-12-15).
+ * That send keeps the queue busy, which would always queue the change; the order is in the database and nothing of
+ * it waits in the queue, so it goes straight there (queued only if the connection drops), before its bill prints.
+ */
+async function directOrHere(orderIds: string[], direct: () => Promise<void>, here: () => Promise<void>, justPlaced = false): Promise<void> {
+  if (!justPlaced && madeHere(orderIds)) return here();
   try {
     await direct();
   } catch (err) {
@@ -427,7 +432,11 @@ async function orderValueOf(orderId: string): Promise<number | undefined> {
 }
 
 /** A discount (or complimentary, or none) given here. The caller has validated the payload's shape. */
-export async function discountOrQueue(p: { orderIds: string[]; mode: DiscountAction['mode']; value: number | null; reason: string | null }, direct: () => Promise<void>): Promise<void> {
+export async function discountOrQueue(
+  p: { orderIds: string[]; mode: DiscountAction['mode']; value: number | null; reason: string | null },
+  direct: () => Promise<void>,
+  opts: { justPlaced?: boolean } = {},
+): Promise<void> {
   const here = async () => {
     const options = await db.orderAdmin.getDiscountOptions();
     const orderValue = p.mode === 'amount' && p.orderIds.length === 1 ? await orderValueOf(p.orderIds[0]) : undefined;
@@ -454,7 +463,7 @@ export async function discountOrQueue(p: { orderIds: string[]; mode: DiscountAct
     const first = p.orderIds[0];
     queueEdit(action, title(first, (await noteOf(first))?.invoiceNumber));
   };
-  return directOrHere(p.orderIds, direct, here);
+  return directOrHere(p.orderIds, direct, here, opts.justPlaced === true && p.orderIds.every((id) => pendingRequestId(id) === null));
 }
 
 export type { SetOrderDiscountPayload };

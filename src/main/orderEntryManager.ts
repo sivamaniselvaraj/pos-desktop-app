@@ -159,12 +159,12 @@ registerOrderSource<PlaceOrderResult>('pos', {
   // The database checks the permission, the allowed percentages and the reason.
   async afterPlaced(placed, req, job) {
     const fullTotal = req.totals?.beforeDiscount ?? 0;
-  let result: PlaceOrderResult = {
-    orderId: placed.orderId,
-    orderNumber: placed.orderNumber,
-    invoiceNumber: placed.invoiceNumber,
+    let result: PlaceOrderResult = {
+      orderId: placed.orderId,
+      orderNumber: placed.orderNumber,
+      invoiceNumber: placed.invoiceNumber,
       total: fullTotal,
-    requestId: job.id,
+      requestId: job.id,
   };
 
     // A discount chosen while placing the order is applied to this order right after it is saved.
@@ -173,7 +173,12 @@ registerOrderSource<PlaceOrderResult>('pos', {
     const discounted = { total: req.totals?.total ?? fullTotal, discountAmount: req.totals?.discountAmount };
   if (wanted && !discountDone.has(job.id)) {
       try {
-      await setOrderDiscount({ orderIds: [placed.orderId], mode: wanted.mode, value: wanted.value, reason: wanted.reason });
+        // Straight to the database (not behind this very send in the queue), so a takeaway bill printed
+        // right after shows it (docs/ORDER_QUEUE.md "Takeaway bill with the KOT", 2026-12-15).
+        await setOrderDiscount(
+          { orderIds: [placed.orderId], mode: wanted.mode, value: wanted.value, reason: wanted.reason },
+          { justPlaced: true },
+        );
       discountDone.add(job.id);
         result = { ...result, ...discounted };
       } catch (err) {

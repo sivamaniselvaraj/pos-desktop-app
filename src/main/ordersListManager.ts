@@ -3,6 +3,7 @@ import { listPendingOrders } from './sync/orderQueue';
 import { recentFor } from './sync/recentOrders';
 import { withRecentInvoiceView, withRecentRows } from './sync/recentOrdersCore';
 import { isPendingId, withPendingInvoiceView, withPendingRows } from './sync/pendingOrdersCore';
+
 import { classifyOrderError } from './sync/orderQueueCore';
 import { completeInvoiceOrQueue, completeOrderOrQueue, mustQueue, noteRowsForActions, queuedActions } from './sync/orderActions';
 import { reprintCardHere, reprintOrderHere } from './sync/offlineBills';
@@ -30,7 +31,7 @@ import { orderManager } from './orderManager';
 import { recordBillPrinted } from './orderManager';
 import { printQueue } from './printers/printQueueManager';
 import { getCachedMenuItems } from './menuCache';
-import { mergeTaxBreakdowns } from '../shared/orderTotals';
+import { mergeTaxBreakdowns, sumBillTotals } from '../shared/orderTotals';
 import {
   type OrderListFilter,
   type OrderListPage,
@@ -339,7 +340,8 @@ export function getDiscountOptions(): Promise<DiscountOptions> {
 }
 
 /** Discount or complimentary on one order or all rounds of a table. The database checks the permission and the rules. */
-export async function setOrderDiscount(p: SetOrderDiscountPayload): Promise<void> {
+/** `opts.justPlaced`: New order's discount on the order its queue send has just placed (offlineEdits.directOrHere). */
+export async function setOrderDiscount(p: SetOrderDiscountPayload, opts: { justPlaced?: boolean } = {}): Promise<void> {
   const ids = Array.isArray(p.orderIds) ? [...new Set(p.orderIds.filter((x) => typeof x === 'string' && x))] : [];
   if (ids.length === 0 || ids.length > 50) throw new Error('Choose an order.');
   if (!['percent', 'amount', 'complimentary', 'none'].includes(p.mode)) throw new Error('Choose a discount type.');
@@ -354,8 +356,10 @@ export async function setOrderDiscount(p: SetOrderDiscountPayload): Promise<void
   const reason = p.reason?.trim() ?? '';
   if (p.mode !== 'none' && (reason.length < 1 || reason.length > 200)) throw new Error('Enter a reason (up to 200 characters).');
   const discountReason = p.mode === 'none' ? null : reason;
-  return discountOrQueue({ orderIds: ids, mode: p.mode, value, reason: discountReason }, () =>
-    db.orderAdmin.setOrderDiscount({ orderIds: ids, mode: p.mode, value, reason: discountReason }),
+  return discountOrQueue(
+    { orderIds: ids, mode: p.mode, value, reason: discountReason },
+    () => db.orderAdmin.setOrderDiscount({ orderIds: ids, mode: p.mode, value, reason: discountReason }),
+    opts,
   );
 }
 

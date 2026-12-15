@@ -71,7 +71,7 @@ export async function printQueuedTakeawayBill(requestId: string): Promise<string
  * queue in that order. In the background: the sender does not wait for the
  * printer. A failure is logged; Print Bill on the Takeaway tab still works.
  */
-export function printPlacedTakeawayBill(orderId: string, requestId: string, withKot: boolean): void {
+export function printPlacedTakeawayBill(orderId: string, requestId: string, withKot: boolean = false): void {
   if (!due(requestId, orderId)) return;
   started.add(requestId);
   if (withKot) {

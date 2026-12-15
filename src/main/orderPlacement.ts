@@ -2,6 +2,8 @@ import { db } from './data';
 import { config } from './config';
 import { FinalOrderError, queuedKotOrder, registerOrderRunner, submitOrder, type JobDetails, type QueueRunResult } from './sync/orderQueue';
 import { noteLastNumbers } from './sync/offlineNumbers';
+import { printPlacedTakeawayBill, printQueuedTakeawayBill } from './sync/takeawayBill';
+import { billPrintsWithKot } from './sync/takeawayBillCore';
 import type { QueueJob, QueueJobKind } from './sync/orderQueueCore';
 import { DINE_IN_ORDER_TYPE, type FoodOrder } from '../shared/types';
 import type { PlaceOrderPayload } from '../shared/types';
@@ -21,6 +23,8 @@ import type { PlaceOrderPayload } from '../shared/types';
  *  - after: New order applies its discount; a phone order drops the phones'
  *    tables cache, raises the desktop alert and prints its KOT
  *    (OrderSourceHooks.afterPlaced).
+ * A takeaway (pickup) order from either source also prints its bill right
+ * after its KOT, placed or still waiting (sync/takeawayBill.ts).
  * ---------------------------------------------------------------------------
  */
 
@@ -73,6 +77,7 @@ export interface OrderSourceHooks<R> {
 
 const hooks = new Map<OrderSource, OrderSourceHooks<unknown>>();
 
+
 /** Saves the request in the queue and waits up to `waitMs` (see submitOrder). */
 export function submitOrderRequest(source: OrderSource, id: string, label: string, req: OrderRequest, waitMs: number) {
   if (!config.outletId) throw new Error('OUTLET_ID is not configured for this machine.');
@@ -115,6 +120,12 @@ async function sendOrder(source: OrderSource, job: QueueJob<unknown>): Promise<Q
   noteLastNumbers(placed); // the last known numbers, for temporary ones while offline
 
   const { value, event } = await h.afterPlaced(placed, req, job);
+  // A takeaway order prints its bill with its KOT (KOT first), unless the bill already printed
+  // while it waited here (docs/ORDER_QUEUE.md "Takeaway bill with the KOT"). New order's KOT is
+  // printed here too so it comes before the bill; a phone's is already queued by its afterPlaced.
+  if (billPrintsWithKot(req.orderType)) {
+    printPlacedTakeawayBill(placed.orderId, job.id);
+  }
   return {
     value,
     event: {
@@ -175,5 +186,7 @@ export function registerOrderSource<R>(source: OrderSource, h: OrderSourceHooks<
     (job) => sendOrder(source, job),
     (job) => kotOf(source, job),
     (job) => detailsOf(source, job),
+    // Offline KOT printed: a takeaway order's bill right after it, from the queue.
+    (job) => (billPrintsWithKot((job.payload as OrderRequest).orderType) ? printQueuedTakeawayBill(job.id) : Promise.resolve(null)),
   );
 }
